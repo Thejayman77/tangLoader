@@ -1,0 +1,14 @@
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+*.fs
+.DS_Store
+bl616/*/build/
+backups/
+fabric/*/build/
+*.vvp
+
+__pycache__/
+*.pyc
+experiments/*/build_*/

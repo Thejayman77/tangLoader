@@ -1,0 +1,6 @@
+# Versions used by the tested ESP32-S3 build. Upgrade deliberately and retest.
+dependencies:
+  idf:
+    version: '==6.0.2'
+  joltwallet/littlefs: '==1.23.1'
+  espressif/mdns: '==1.15.1'

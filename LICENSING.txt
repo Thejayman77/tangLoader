@@ -1,0 +1,43 @@
+tangLoader — licensing
+
+Copyright (C) 2026 JSJ Designs LLC, for its original contributions.
+
+Original JSJ Designs LLC code in this project that does not already carry
+an explicit license declaration is licensed under the GNU General Public
+License, version 3 or (at your option) any later version.
+SPDX identifier for that grant: GPL-3.0-or-later.
+The complete GNU GPL version 3 text is in LICENSE.
+
+Existing explicit file-level grants remain in force. Third-party code,
+fonts, data, firmware and other assets retain their original authorship
+and license terms; this declaration does not relicense them or establish
+permission for assets whose provenance is unresolved. See component
+headers and provenance/license/notice files. Retain those notices when
+redistributing. A license inventory and binary release notices are being
+completed before the coordinated public release.
+
+This software is distributed without any warranty; see LICENSE.
+
+Additional permission under GNU GPL version 3 section 7
+
+For original JSJ Designs LLC code in the ESP32-S3 firmware (main/), JSJ
+Designs LLC grants additional permission to link or combine that code with
+the binary-only libraries Espressif distributes as part of ESP-IDF
+(currently its Wi-Fi, PHY and coexistence libraries), and the ESP32-S3's
+on-chip ROM code, and to convey the resulting work. This permission includes
+those libraries' modified versions when lawfully distributable under their
+licenses.
+
+When conveying such a combination, the Corresponding Source required by
+the GNU GPL need not include implementation source code for those covered
+binary-only Espressif libraries or the ESP32-S3's on-chip ROM code. All
+other GNU GPL obligations remain, including providing Corresponding Source
+for the covered firmware and its modifications. Retain the vendor licenses
+and notices and comply with their redistribution terms. This permission
+does not itself grant any rights to redistribute Espressif's code.
+
+This additional permission applies only to copyrights held by JSJ Designs
+LLC in that firmware. It does not relicense third-party components, extend
+to FPGA cores, or waive obligations imposed by other copyright holders.
+You may extend this permission to your modifications, but are not required
+to do so. You may remove this permission as allowed by GNU GPL section 7.

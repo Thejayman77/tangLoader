@@ -1,0 +1,91 @@
+TANGLOADER RECOVERY
+
+Use your own known-good backups and a matching release's artifacts. Do not
+start by erasing both boards or reformatting the SD card.
+
+Web page unreachable
+Check S3 power and its USB console. Run wifi without arguments to see status;
+set credentials again if necessary. Use the reported IPv4 or tangloader.local
+on the same LAN. Custom DNS aliases are rejected by the request guard.
+A 403 on an old page may mean it needs refreshing; scripts need the header
+specified in WEB-ACCESS.txt. There is no default username/password.
+
+Menu unavailable after a game/core change
+The menu should remain slot 0 and the FPGA boot default. If the S3 is alive,
+use reload to reconfigure from FPGA flash. If its flash image is damaged or
+was replaced, upload the approved menu and write that menu as the default.
+Do not promote DOSPGA or another game core to solve a menu problem.
+
+JTAG not available
+Run probe, inspect the wiring/common ground and confirm the BL616 is not
+driving the bus. Disconnect competing PC programming ownership and use the
+supported standalone BL616 setup. release returns the S3 pins to inputs.
+Do not bypass a driven-line result with force as a routine repair step.
+For BL616 recovery, follow bl616/README.md in the matching project-source archive and your
+own original backup;
+restore/program the correct region, not an unrelated whole-device dump.
+
+Wi-Fi update rollback
+The supported two-slot layout enables ESP-IDF application rollback. The
+uploaded application starts as a trial and confirms itself after startup
+initialization. If it resets before confirmation, the bootloader rejects that
+trial on the next boot and selects the previous valid application. A hung
+application needs a reset (watchdog or power cycle) before that decision can
+happen. Failure after an application has confirmed itself is not covered by
+this automatic startup rollback.
+
+If the web page remains available, upload your matching known-good S3 app
+through the firmware updater and verify GET /api/firmware afterward. If it
+cannot start, use the USB recovery procedure below and the matching release's
+layout. Never use the old 0x10000 application offset with the two-slot layout.
+Preserve NVS and core storage. Do not reset OTA metadata as a routine Wi-Fi
+update step; ota_data_initial.bin belongs to initial installation/recovery.
+
+Qualification status (2026-12-08): invalid-upload refusal, deliberate
+unconfirmed-trial rollback, a normal Wi-Fi update afterward, and persistence
+of that normal update across a power cycle passed on the reference unit.
+USB recovery (below) was rehearsed on the reference unit: from ota_1 back to
+ota_0 with Wi-Fi settings, the core list, volume and receiver roles kept.
+Core-list records and volume were preserved. Startup confirmation is not
+proof of every peripheral or gameplay function working.
+
+S3 application will not start
+For a board already using this release's two-slot partition layout, connect
+its built-in USB Serial/JTAG port. If automatic download entry fails, hold
+BOOT, press and release RESET, then release BOOT. Identify the actual S3
+serial port. From the pack root, with esptool 5.3.1 installed:
+
+  python -m esptool --chip esp32s3 --port YOUR_S3_PORT write-flash \
+    --flash-mode dio --flash-freq 80m --flash-size 16MB \
+    0xf000 firmware/s3/ota_data_initial.bin \
+    0x20000 firmware/s3/tangloader.bin
+
+This deliberately resets OTA selection and reinstalls the known-good app in
+its first slot. It leaves NVS (0x9000..0xefff), core storage, bootloader and
+partition table untouched. After programming, reset normally, check the
+reported version and menu operation, then check another power cycle.
+This is USB recovery, not the normal Wi-Fi update procedure.
+
+If the bootloader or partition table is damaged, use INSTALL.txt's complete
+four-file command with matching artifacts. If the existing partition layout
+is unknown or different, preserve your own flash backup before changing it;
+do not assume this command preserves data from another layout. A full erase
+is a last-resort explicit reset, not a routine update.
+
+No controller works
+A banner "No USB gamepad or keyboard detected" means no USB gamepad or
+keyboard is set up. Open the web page (the banner shows the address): the
+Board tab's Controllers section lists every device that is not in use and
+why, and lets you choose what each keyboard/mouse receiver supplies. The
+loader polls up to four USB inputs; gamepads and keyboards come before mice.
+
+Missing games or artwork
+Check the card and folder layout, supported types and each core's System.
+Use Settings' SD browser to inspect files and Refresh library after external
+changes. A hidden test core has no System. Missing pictures should fall back
+to text/plain appearance; they do not require reinstalling the FPGA firmware.
+
+When reporting a problem
+Include release/core versions, hardware model, symptoms and relevant console
+errors. Remove Wi-Fi credentials and other personal information from logs.
+Keep the failed artifact and its checksum until the issue is understood.

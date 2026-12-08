@@ -1,0 +1,42 @@
+Generated assets — source and notice references
+
+Verified on 2026-12-06 by regenerating into temporary directories and
+comparing complete file bytes. No installed files or board state changed.
+
+Atari 2600
+src/a26_msg.hex and a26_types.hex come from original failure-message and
+cartridge-type strings in tools/gen_tables.py. a26_palette.hex is generated
+from upstream/a2600nano/TIA/VGAColorTable.vhd. Preserve that source's authors
+and upstream GPL license/provenance; the palette is not game ROM data.
+
+CoCo 2
+src/video/coco_palette.hex, coco_artifact.hex and coco_font.hex reproduce
+from tools/video/gen_tables.py. The palette/artifact code uses MAME data
+and formulae: Nathan Woods, BSD-3-Clause, full notice in
+upstream/mame/NOTICE.md. The Vivid colors are measured test output. The
+font is the project's original drawn font, under its GPL-3.0 grant.
+This is separate from the shared OSD font, now derived from Terminus.
+
+Menu and in-game fonts
+fabric/osd/font8x16.hex and font12x24.hex reproduce from the unmodified
+Terminus 4.49.1 BDF sources in fabric/osd/terminus/ using tools/build_fonts.py.
+The generated font family is tangLoader Console, under OFL-1.1. The script
+maps CP437 and ASCII, adds the OSD divider and pads memory rows. No inherited
+VGA pixels are used. Source/license hashes are recorded in the private audit.
+
+DOSPGA diagnostics
+AUDTEST.COM reproduces from gowin/audio/dos/AUDTEST.asm with JWasm; it is
+not NASM syntax. VIDTEST.COM reproduces from gowin/video/dos/VIDTEST.asm
+with NASM. Their source remains in the DOSPGA project under its project
+license. These results establish the binary/source match for the two
+original diagnostics, not for DOSPGA's BIOS or third-party DOS utilities.
+The historical Spleen BDF and its BSD notice remain available for comparison;
+they no longer generate the active menu font assets.
+
+DOSPGA text and BIOS fonts
+rtl/font.mif is generated from the paired platform's Terminus BDF using
+DOSPGA tools/build_fonts.py. CP437 code 1 retains its DOS smiley.
+The 8x8 CGA and graphics tables are generated from native Unscii regular
+plus four CC0 symbol supplements. The source, generator and notices
+are in 186Code/BIOS/fonts/. The upstream regular hex regenerates exactly
+from its retained source. BIOS table sizes and fixed addresses are unchanged.

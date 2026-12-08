@@ -1,0 +1,153 @@
+TANGLOADER INSTALLATION
+
+This procedure was rehearsed as a complete fresh install on the reference
+unit (December 8, 2026: S3 and BL616 stub slot erased, a new microSD card);
+the fixes it found are included. Use the files of one release pack and check
+them against its SHA256SUMS.
+
+Hardware
+- Tang Nano 20K and ESP32-S3-DevKitC-1, N16R8 configuration: 16 MB flash,
+  8 MB octal PSRAM. Other memory configurations are not this release target.
+- HDMI display, supported USB input device(s), and a microSD card with at
+  least 8,589,934,592 bytes for the DOS card image (some cards sold as
+  "8 GB" are smaller: use 16 GB or larger).
+- Four JTAG connections plus common ground: S3 GPIO4->TP2/TCK, GPIO5->TP5/TMS, GPIO6->TP4/TDI, GPIO7->TP3/TDO.
+- This initial path requires soldering and BL616 setup. A solderless USB
+  core-programming alternative is not part of the initial pack.
+
+1. Prepare and preserve
+Back up any existing SD files and board firmware you need to retain. Keep
+those backups private. Never use another person's whole-board/NVS dump:
+it may contain credentials, personal files or a different partition layout.
+Keep the release's checksums, source bundle and notices with its binaries.
+Game ROMs, computer system ROMs and copyrighted artwork are user-supplied.
+
+2. Prepare the onboard BL616
+The Nano's BL616 shares JTAG. The supported setup uses Sipeed Partner to
+start our release_jtag application at 0x40000 during standalone power-up.
+Follow bl616/README.md in the matching project-source archive for the
+tested tool (BLFlashCommand from the Bouffalo SDK) and ROM-download mode.
+Enter ROM-download mode by holding UPDATE (next to the HDMI port) while
+plugging in the Nano's USB; each programmer run needs a fresh entry.
+Back up the whole BL616 flash first, at the size the tool reports when it
+connects (4 MiB, --len=0x400000, on the reference unit, which has data beyond
+1 MiB); read it twice and compare (bl616/README.md). Then, from the pack root:
+
+  BLFlashCommand --interface=uart --baudrate=2000000 --port=YOUR_BL616_PORT \
+    --chipname=bl616 --config=firmware/bl616/flash_prog_cfg.ini
+
+The configuration names the stub relative to its own folder and erases only
+the section it programs at 0x40000. Preserve the vendor firmware at 0.
+No factory BL616 firmware dump is included. If the board has a
+different factory firmware, establish a compatible vendor setup first;
+do not assume that every factory BL616 image starts the application slot.
+With a PC attached to the Nano USB, Partner can retain the JTAG connection.
+Standalone operation and the S3 probe must confirm that the lines are free.
+
+3. Install the ESP32-S3 firmware
+Use the S3's built-in USB Serial/JTAG port. For the approved binary pack,
+install esptool 5.3.1 in a Python virtual environment, then run from the
+pack root (replace YOUR_S3_PORT with the actual port):
+
+  python -m esptool --chip esp32s3 --port YOUR_S3_PORT write-flash \
+    --flash-mode dio --flash-freq 80m --flash-size 16MB \
+    0x0 firmware/s3/bootloader/bootloader.bin \
+    0x8000 firmware/s3/partition_table/partition-table.bin \
+    0xf000 firmware/s3/ota_data_initial.bin \
+    0x20000 firmware/s3/tangloader.bin
+
+This first-install command uses the offsets in manifest.json. It does not
+erase the whole flash. It is the only USB flash the S3 needs: later firmware
+updates go over Wi-Fi from the web page (see UPDATE.txt).
+Open a serial terminal at 115200 baud for the next step. If building from source:
+
+  . /path/to/esp-idf-v6.0.2/export.sh
+  idf.py set-target esp32s3
+  idf.py build
+  idf.py -p YOUR_S3_PORT flash monitor
+
+Run from the tangLoader source folder. sdkconfig.defaults selects the
+N16R8 hardware and partition layout; the dependency lock pins the tested
+components. Identify the actual serial port instead of using a wildcard.
+Use only files from the matching pack; do not substitute files from another
+build or erase flash unnecessarily. See BUILD-SOURCES.txt for pinned sources.
+
+4. Set Wi-Fi
+At the S3 console:
+
+  wifi "YOUR_SSID" "YOUR_PASSWORD"
+
+Credentials are saved in NVS. Read the reported address, then open
+http://tangloader.local/ or http://THE_REPORTED_IP/ on the same trusted LAN.
+There is no setup access point in this initial procedure. The web manager
+has no account login; see WEB-ACCESS.txt for its network boundary.
+
+5. Establish the menu boot default
+With the BL616 in standalone mode, use console probe and idcode. A driven
+line is a wiring/ownership problem; do not use force as an installation fix.
+The expected FPGA IDCODE is 0x0000081B.
+In the web page's Add core tab, upload cores/menu.tlc from the approved pack
+as slot 0, with the name tangLoader menu and no System or file types. Then,
+in the Cores tab, use Set default on it.
+If building your own .fs instead, the source tool can convert and upload it:
+
+  python3 tools/fs2core.py APPROVED_MENU.fs --name "tangLoader menu" \
+    --id 0 --upload http://tangloader.local
+
+Only the menu belongs in slot 0. Use Set default on that menu entry to write
+it to FPGA flash. Confirm the TV menu starts. Never promote a game core to
+slot 0 during normal integrated use.
+
+6. Add game cores and their metadata
+Use Add core in the browser with the .tlc files in the pack's cores folder.
+Names may be edited; System determines whether
+a core appears on the TV home screen. An empty System is a hidden test core.
+Bare .tlc files do not contain all this metadata, so set it explicitly:
+
+Core          System        Types       Database
+NES           NES           nes         Nintendo - Nintendo Entertainment System
+Atari 2600    Atari 2600    a26,bin     Atari - 2600
+CoCo 2        CoCo 2        ccc,rom     Tandy - TRS-80 Color Computer
+DOSPGA        DOSPGA        (empty)     (empty)
+Arcade cores  Arcade        zip         (empty)
+
+Use a nonzero slot for each. manifest.json identifies the exact file/hash
+and metadata for each core; do not infer approval from filenames such as
+build_exact. For ordinary systems, Main selects the core
+used by the home screen. Arcade game/core selection uses each core's set
+information; Main is not a per-game arcade priority control.
+
+7. Controllers
+The loader polls up to four USB inputs. Gamepads and keyboards come first:
+when all four are taken, a mouse gives its slot to a gamepad or keyboard.
+A receiver that offers both a keyboard and a mouse uses two. If a device is
+not in use, Settings > Controllers on the TV lists it, and the web page's
+Board tab, Controllers section, says why and lets you choose what each
+receiver supplies (keyboard only, mouse only, ...). If no USB gamepad or
+keyboard is set up, the menu shows a banner with the web address.
+Set up your gamepad once: Settings > Controllers > Set up a pad. Many pads'
+automatic layouts have only basic buttons; arcade Coin and Start need the
+set-up. It is saved per pad model.
+
+8. Prepare the library and appearance
+Put supported game files below ROMS on the first or second FAT partition,
+for example ROMS/NES and ROMS/Atari2600. The library scans four subfolder
+levels. Use Refresh library after changing files outside the web manager.
+Computer system-ROM and disk requirements differ: follow the CoCo 2 and
+DOSPGA documentation rather than treating them as NES cartridges.
+DOSPGA's card is built from its source archive with sdcard/mkcard.sh. It
+needs QEMU, mtools, NASM, JWasm (built once as in tools/asm/README.md) and
+an internet connection for the pinned FreeDOS downloads. Write the image to
+the card, then copy your games onto it.
+Arcade ZIPs must match the core's supported set; supply your own ROMs.
+
+The Appearance tab manages backgrounds, logos and title pictures. See
+THEMES.md for dimensions and fallback behavior. The initial pack must use
+artwork cleared for redistribution; personal downloaded artwork stays on
+your own card. Settings retains the general SD browser for other files.
+
+9. First-install acceptance
+Confirm cold boot to the menu, USB input, Wi-Fi/web access, one supported
+game per installed core, sound/volume, return to menu, and supported saves.
+Verify the setup after a power cycle. A successful programmer verification
+alone is not the same as this physical first-install check.

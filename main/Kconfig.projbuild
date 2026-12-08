@@ -1,0 +1,39 @@
+menu "tangLoader JTAG pins"
+
+    comment "Defaults (ESP32-S3) use ADC1-capable pins (GPIO1-10) so the line probe can measure voltage."
+    comment "Avoid strapping pins GPIO0/3/45/46, USB GPIO19/20, UART0 43/44, octal PSRAM 35-37."
+
+    config TL_PIN_TCK
+        int "TCK GPIO"
+        default 4
+    config TL_PIN_TMS
+        int "TMS GPIO"
+        default 5
+    config TL_PIN_TDI
+        int "TDI GPIO (MCU output -> FPGA TDI)"
+        default 6
+    config TL_PIN_TDO
+        int "TDO GPIO (FPGA TDO -> MCU input)"
+        default 7
+
+    config TL_JTAG_HALF_PERIOD_US
+        int "Bit-bang half period in microseconds (bring-up speed)"
+        default 2
+
+    config TL_JTAG_SPI_KHZ
+        int "Bitstream TCK from the SPI2 peripheral, kHz (0 = bit-bang)"
+        default 20000
+        help
+            Board 2026-11-25 (S3, 907 KB bitstream): bit-bang 2.4 s; SPI 5/10/20/
+            26.7/40 MHz -> 1.46/0.74/0.42/0.31-0.37/0.27-0.36 s, all DONE. Above
+            20 MHz decompression is the limit; 20 MHz is half the fastest tested.
+
+    config TL_JTAG_FAST_DELAY
+        int "Bitstream stream delay loop count per TCK phase (higher = slower TCK)"
+        default 0
+        help
+            Board 2026-11-22: 20 -> 0.38, 5 -> 0.85, 1 -> 1.48, 0 -> 1.81 Mbit/s,
+            all DONE on the C3 (160 MHz). GPIO bit-bang tops out near 1.8 Mbit/s
+            (~4 s per core) there; the S3 has not been measured yet.
+
+endmenu

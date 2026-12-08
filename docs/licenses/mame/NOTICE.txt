@@ -1,0 +1,42 @@
+MAME NES preview palette (BSD-3-Clause)
+
+The legacy NES save-state preview palette is generated from nespal_to_RGB
+in src/devices/video/ppu2c0x.cpp, MAME commit
+62b5923cebebb89e8614a959d6eea15c3ea866b5:
+https://github.com/mamedev/mame/blob/62b5923cebebb89e8614a959d6eea15c3ea866b5/src/devices/video/ppu2c0x.cpp
+The unmodified source is retained in tools/palette/ppu2c0x.cpp.
+Its SHA-256 is 7c7a7f563d499fe7596f1c2db72a7b575e9e956b49955252b7447963ddb0edf6.
+This file's BSD license applies; MAME as a whole has other licenses.
+
+Copyright holders: Ernesto Corvi, Brad Oliver, Fabio Priuli
+Python adaptation Copyright (C) 2026 JSJ Designs LLC
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+Adaptation: only the NTSC, no-emphasis 64-color calculation is used, as RGB0
+bytes. It changes legacy NES preview colors, not FPGA/game video. Newer
+save-state previews carry their own palettes and do not use this table.
+Regenerate: python3 tools/palette/build_nes_palette.py
+Verify: python3 tools/palette/build_nes_palette.py --check

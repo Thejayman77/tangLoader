@@ -1,0 +1,534 @@
+{
+  "status": "initial review policy; not a complete asset clearance list",
+  "common_excludes": [
+    {
+      "path": "AGENTS.md",
+      "reason": "Private agent instructions."
+    },
+    {
+      "path": "ROADMAP.txt",
+      "reason": "Private development status; public installation/release docs replace it."
+    }
+  ],
+  "repositories": {
+    "tangLoader": {
+      "exclude": [
+        {
+          "path": "bl616/backup/",
+          "reason": "Private hardware recovery dump; no vendor redistribution grant established."
+        },
+        {
+          "path": "docs/Tang_Nano_20K_3921_Schematics.pdf",
+          "reason": "Vendor schematic; link to vendor documentation instead of redistributing."
+        },
+        {
+          "path": "release/audit/",
+          "reason": "Private release audit inventories."
+        },
+        {
+          "path": "release/READINESS.txt",
+          "reason": "Private readiness review."
+        },
+        {
+          "path": "release/CLAUDE-AUDIT-20261206.txt",
+          "reason": "Private independent audit."
+        },
+        {
+          "path": "release/MERGED-PLAN-20261206.txt",
+          "reason": "Private release work index."
+        },
+        {
+          "path": ".vscode/",
+          "reason": "Developer-local editor settings and serial/toolchain paths."
+        },
+        {
+          "path": "experiments/paneltest/dvi_tx_test.v",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/edid_read.v",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/hd720.sdc",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/hd720.tcl",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/hd720_top.sv",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/paneltest.tcl",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/paneltest_top.v",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/run.sh",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/run720.sh",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/vmode.cst",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "experiments/paneltest/vmode.sdc",
+          "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        }
+      ]
+    },
+    "tangLoaderAtari2600": {
+      "exclude": []
+    },
+    "tangLoaderCoCo2": {
+      "exclude": [
+        {
+          "path": "HANDOFF.md",
+          "reason": "Private development handoff and local board access details."
+        }
+      ]
+    },
+    "tangLoaderNES": {
+      "exclude": [
+        {
+          "path": "src/roms/helloworld.hex",
+          "reason": "Unused legacy demo; asset-specific grant unconfirmed. Optional loader reference is commented out; not in integrated build. Private original retained."
+        },
+        {
+          "path": "doc/images/",
+          "reason": "Upstream documentation pictures linked at pinned NESTang revision instead of rehosting; no integrated build dependency."
+        },
+        {
+          "path": "tools/back.png",
+          "reason": "Obsolete pre-0.7 standalone image packer asset, not used by integrated loader; original kept privately."
+        },
+        {
+          "path": "tools/nes2img.py",
+          "reason": "Obsolete pre-0.7 standalone SD-image workflow; excluded with its picture/font helpers. Current loader uses ordinary FAT files; original retained privately."
+        },
+        {
+          "path": "tools/myfont.py",
+          "reason": "Obsolete pre-0.7 standalone SD-image workflow; excluded with its picture/font helpers. Current loader uses ordinary FAT files; original retained privately."
+        },
+        {
+          "path": "tools/nescolor.py",
+          "reason": "Obsolete pre-0.7 standalone SD-image workflow; excluded with its picture/font helpers. Current loader uses ordinary FAT files; original retained privately."
+        },
+        {
+          "path": "doc/nes2img.md",
+          "reason": "Obsolete pre-0.7 standalone SD-image workflow; excluded with its picture/font helpers. Current loader uses ordinary FAT files; original retained privately."
+        },
+        {
+          "path": "doc/sdimage.md",
+          "reason": "Obsolete pre-0.7 standalone SD-image workflow; excluded with its picture/font helpers. Current loader uses ordinary FAT files; original retained privately."
+        },
+        {
+          "path": "src/iosys/gowin_dpb_menu.ipc",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/iosys/gowin_dpb_menu.mod",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/iosys/gowin_dpb_menu.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/nano20k/gowin_pll_hdmi.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/nano20k/gowin_pll_nes.ipc",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/nano20k/gowin_pll_nes.mod",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/nano20k/gowin_pll_nes.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/nano20k/gowin_pll_usb.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/primer25k/gowin_pll_27.ipc",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/primer25k/gowin_pll_27.mod",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/primer25k/gowin_pll_27.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/primer25k/gowin_pll_hdmi.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/primer25k/gowin_pll_nes.ipc",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/primer25k/gowin_pll_nes.mod",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/primer25k/gowin_pll_nes.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/primer25k/gowin_pll_usb.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/usb_hid_host.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/usb_hid_host_rom.hex",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "src/usb_hid_host_rom.v",
+          "reason": "Legacy standalone/other-board source, not used by the integrated Nano 20K build. Excluded from coordinated release; use upstream NESTang for standalone builds. Private original retained."
+        },
+        {
+          "path": "jsj/nano20k/",
+          "reason": "Legacy pre-loader standalone build; not the released core (jsj/tl_nes) and depends on excluded Gowin-generated IP."
+        },
+        {
+          "path": "jsj/rtl/textdisp_2x.v",
+          "reason": "Legacy pre-loader standalone build; not the released core (jsj/tl_nes) and depends on excluded Gowin-generated IP."
+        },
+        {
+          "path": "src/dualshock_controller.v",
+          "reason": "Legacy DualShock pad path: dualshock_controller.v is \"freeware for non-commercial use\"; not in the integrated build (jsj/tl_nes/tl_nes.tcl; CONTROLLER_DS2 undefined)."
+        },
+        {
+          "path": "src/controller_ds2.sv",
+          "reason": "Legacy DualShock pad path: dualshock_controller.v is \"freeware for non-commercial use\"; not in the integrated build (jsj/tl_nes/tl_nes.tcl; CONTROLLER_DS2 undefined)."
+        },
+        {
+          "path": "src/roms/nes15.hex",
+          "reason": "Homebrew game ROM used only by the upstream Verilator demo; game files stay out of the release (provenance recorded in ASSET-PROVENANCE.txt)."
+        },
+        {
+          "path": "licenses/NES15-BSD-2-Clause.txt",
+          "reason": "Homebrew game ROM used only by the upstream Verilator demo; game files stay out of the release (provenance recorded in ASSET-PROVENANCE.txt)."
+        },
+        {
+          "path": "build.tcl",
+          "reason": "Upstream standalone NESTang build files; they reference Gowin IP and controller files not in this edition. The tangLoader build is jsj/tl_nes."
+        },
+        {
+          "path": "buildall.bat",
+          "reason": "Upstream standalone NESTang build files; they reference Gowin IP and controller files not in this edition. The tangLoader build is jsj/tl_nes."
+        },
+        {
+          "path": "nestang_nano20k.gprj",
+          "reason": "Upstream standalone NESTang build files; they reference Gowin IP and controller files not in this edition. The tangLoader build is jsj/tl_nes."
+        },
+        {
+          "path": "nestang_mega60k.gprj",
+          "reason": "Upstream standalone NESTang build files; they reference Gowin IP and controller files not in this edition. The tangLoader build is jsj/tl_nes."
+        },
+        {
+          "path": "nestang_primer25k.gprj",
+          "reason": "Upstream standalone NESTang build files; they reference Gowin IP and controller files not in this edition. The tangLoader build is jsj/tl_nes."
+        }
+      ]
+    },
+    "JSJ-DOSPGA-1.0": {
+      "exclude": [
+        {
+          "path": "CLAUDE-USB-WRITE-AUDIT.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "docs/history/",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/reference/",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/experiments/",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/AUDIT-HDMI-RESOURCES-20261121.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/audio/SQ4-COMPATIBILITY-20261121.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/audio/SQ5-COMPATIBILITY-20261121.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/video/AGI-DIALOG-20261121.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/ASSESSMENT.md",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/BASELINE-AUDIT-20261118.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/CLOCK_CHECK.md",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/CONTINUATION.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/READ-AUDIT-20261120.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/RESOURCE-AUDIT-20261118.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/SD-BOOT-PANIC-20261118.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/USB-TRANSACTION-TRACE-20261119.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/USB-WRITE-BOARD-20261118.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/WRITE-EXPERIMENT.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/WRITE-PATH-RECON.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/clock_check/",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/performance/",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/dos/block/READ-RECOVERY.txt",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/tools/__pycache__/",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "186Code/dos/EMM286.EXE",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "186Code/dos/EMU386S.EXE",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "186Code/dos/EMU386ST.EXE",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "tools/release/",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/README.md",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/usb/dos/block/README.md",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/audio/README.md",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "gowin/audio/dos/README.md",
+          "reason": "Existing DOSPGA public-export exclusion; retain private recovery/history or excluded utility."
+        },
+        {
+          "path": "rtl/jtopl/hdl/jtopl.yaml",
+          "reason": "Upstream symlink alias for non-Gowin build configuration; target files retained, Tang build uses HDL directly."
+        },
+        {
+          "path": "rtl/jtopl/target/quartus/jtopl.qip",
+          "reason": "Upstream symlink alias for non-Gowin build configuration; target files retained, Tang build uses HDL directly."
+        },
+        {
+          "path": "186Code/dos/font-BIOS16k.zip",
+          "reason": "Legacy utility archive, not consumed by the integrated build or sdcard/mkcard.sh; executable/member grants not established. Private original retained; separately tracked BIOS font data remains under review."
+        },
+        {
+          "path": "186Code/dos/waveplay.zip",
+          "reason": "Legacy utility archive, not consumed by the integrated build or sdcard/mkcard.sh; executable/member grants not established. Private original retained; separately tracked BIOS font data remains under review."
+        },
+        {
+          "path": "rtl/jtopl/doc/Y8950 app notes.pdf",
+          "reason": "Third-party vendor reference manual, not a build input; no redistribution grant established. Upstream reference copy retained privately."
+        },
+        {
+          "path": "rtl/jtopl/doc/Y8950 datasheet.pdf",
+          "reason": "Third-party vendor reference manual, not a build input; no redistribution grant established. Upstream reference copy retained privately."
+        },
+        {
+          "path": "rtl/jtopl/doc/YM2413.pdf",
+          "reason": "Third-party vendor reference manual, not a build input; no redistribution grant established. Upstream reference copy retained privately."
+        },
+        {
+          "path": "rtl/jtopl/doc/YM3812 datasheet.pdf",
+          "reason": "Third-party vendor reference manual, not a build input; no redistribution grant established. Upstream reference copy retained privately."
+        },
+        {
+          "path": "rtl/jtopl/doc/Yamaha YM3812 Application Manual.pdf",
+          "reason": "Third-party vendor reference manual, not a build input; no redistribution grant established. Upstream reference copy retained privately."
+        },
+        {
+          "path": "rtl/jtopl/doc/ym2413 app notes.pdf",
+          "reason": "Third-party vendor reference manual, not a build input; no redistribution grant established. Upstream reference copy retained privately."
+        },
+        {
+          "path": "186Code/OPL3/OPL3.COM",
+          "reason": "Legacy executable not consumed by integrated build or sdcard/mkcard.sh; matching source/toolchain/notice review incomplete. Source and private original retained; current FreeDOS builder obtains its own pinned packages."
+        },
+        {
+          "path": "186Code/SerialComm/Release/SerialComm.exe",
+          "reason": "Legacy executable not consumed by integrated build or sdcard/mkcard.sh; matching source/toolchain/notice review incomplete. Source and private original retained; current FreeDOS builder obtains its own pinned packages."
+        },
+        {
+          "path": "186Code/asm/a.com",
+          "reason": "Legacy executable not consumed by integrated build or sdcard/mkcard.sh; matching source/toolchain/notice review incomplete. Source and private original retained; current FreeDOS builder obtains its own pinned packages."
+        },
+        {
+          "path": "186Code/dos/ctmouse.exe",
+          "reason": "Legacy executable not consumed by integrated build or sdcard/mkcard.sh; matching source/toolchain/notice review incomplete. Source and private original retained; current FreeDOS builder obtains its own pinned packages."
+        },
+        {
+          "path": "186Code/dos/wm8731.exe",
+          "reason": "Legacy executable not consumed by integrated build or sdcard/mkcard.sh; matching source/toolchain/notice review incomplete. Source and private original retained; current FreeDOS builder obtains its own pinned packages."
+        },
+        {
+          "path": "186Code/imgrot/a.com",
+          "reason": "Legacy executable not consumed by integrated build or sdcard/mkcard.sh; matching source/toolchain/notice review incomplete. Source and private original retained; current FreeDOS builder obtains its own pinned packages."
+        },
+        {
+          "path": "186Code/BIOS/BIOSGEN.EXE",
+          "reason": "Unused legacy BIOS utility/output; integrated build uses BIOS_JSJ.com and rtl/cache_bootload.mif. Bootstrap assembly remains available."
+        },
+        {
+          "path": "186Code/BIOS/bootload_BIOS_SD/bootstrap.bin",
+          "reason": "Unused legacy BIOS utility/output; integrated build uses BIOS_JSJ.com and rtl/cache_bootload.mif. Bootstrap assembly remains available."
+        },
+        {
+          "path": "186Code/BIOS/bootload_BIOS_SD/bootstrap.com",
+          "reason": "Unused legacy BIOS utility/output; integrated build uses BIOS_JSJ.com and rtl/cache_bootload.mif. Bootstrap assembly remains available."
+        },
+        {
+          "path": "186Code/BIOS/bootload_BIOS_SD/bootstrap.hex",
+          "reason": "Unused legacy BIOS utility/output; integrated build uses BIOS_JSJ.com and rtl/cache_bootload.mif. Bootstrap assembly remains available."
+        },
+        {
+          "path": "186Code/BIOS/bootload_BIOS_SD/bootstrap.mif",
+          "reason": "Unused legacy BIOS utility/output; integrated build uses BIOS_JSJ.com and rtl/cache_bootload.mif. Bootstrap assembly remains available."
+        },
+        {
+          "path": "186Code/dos/font-BIOS8k.rar",
+          "reason": "Unused inherited font archive; excluded consistently with font-BIOS16k.zip. Active fonts use licensed replacements; not a build input."
+        },
+        {
+          "path": "186Code/BIOS/bootload_BIOS_SD/bootload_BIOS_SD_orig.rar",
+          "reason": "Unused legacy RAR bundle, not a current build input. Active bootstrap assembly retained separately; archive members are not cleared for release."
+        },
+        {
+          "path": "186Code/dos/MP3PLAY_22Aug2017.rar",
+          "reason": "Unused legacy RAR bundle, not a current build input. Active bootstrap assembly retained separately; archive members are not cleared for release."
+        },
+        {
+          "path": "186Code/dos/ESP8266_SLIP.7z",
+          "reason": "Legacy Next186 binaries (ESP8266 firmware, CD-ROM and XMS drivers) without an established redistribution grant or matching source; not used by the V1 card builder. Remain in the standalone v0.1.0 history only."
+        },
+        {
+          "path": "186Code/dos/VIDE-CDD.SYS",
+          "reason": "Legacy Next186 binaries (ESP8266 firmware, CD-ROM and XMS drivers) without an established redistribution grant or matching source; not used by the V1 card builder. Remain in the standalone v0.1.0 history only."
+        },
+        {
+          "path": "186Code/dos/FDXMS186.SYS",
+          "reason": "Legacy Next186 binaries (ESP8266 firmware, CD-ROM and XMS drivers) without an established redistribution grant or matching source; not used by the V1 card builder. Remain in the standalone v0.1.0 history only."
+        },
+        {
+          "path": "186Code/dos/FDXMS286.SYS",
+          "reason": "Legacy Next186 binaries (ESP8266 firmware, CD-ROM and XMS drivers) without an established redistribution grant or matching source; not used by the V1 card builder. Remain in the standalone v0.1.0 history only."
+        },
+        {
+          "path": "186Code/dos/README",
+          "reason": "Next186 author's sample DOS set-up and CD-ROM driver manual for the excluded legacy drivers; not used by the V1 card builder."
+        },
+        {
+          "path": "186Code/dos/CONFIG.SYS",
+          "reason": "Next186 author's sample DOS set-up and CD-ROM driver manual for the excluded legacy drivers; not used by the V1 card builder."
+        },
+        {
+          "path": "186Code/dos/AUTOEXEC.BAT",
+          "reason": "Next186 author's sample DOS set-up and CD-ROM driver manual for the excluded legacy drivers; not used by the V1 card builder."
+        }
+      ],
+      "vendor_submodules": [
+        "mist-modules",
+        "rtl/jtopl"
+      ]
+    },
+    "tangCade": {
+      "exclude": [
+        {
+          "path": "arkanoid/upstream/mister/rtl/ram_rom/spram.vhd",
+          "reason": "Unused by tangCade Arkanoid synthesis/GHDL conversion; standalone upstream helper with unresolved grant. Private original retained."
+        },
+        {
+          "path": "arkanoid/upstream/mister/rtl/ram_rom/dpram_dc.vhd",
+          "reason": "Unused by tangCade Arkanoid synthesis/GHDL conversion; standalone upstream helper with unresolved grant. Private original retained."
+        },
+        {
+          "path": "arkanoid/upstream/mister/rtl/jtframe_frac_cen.v",
+          "reason": "Unused by tangCade Arkanoid synthesis/GHDL conversion; standalone upstream helper with unresolved grant. Private original retained."
+        },
+        {
+          "path": "pacman/reports/",
+          "reason": "Private unmodified build evidence containing workstation paths; public docs retain timing/results."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,91 @@
+REBUILDING THE COORDINATED PACK
+
+Use the source archive named by each entry in manifest.json. Different
+releases may use different platform revisions; do not substitute the
+latest tangLoader checkout. Final hardware acceptance applies to the exact
+binary hashes, not every subsequent rebuild.
+
+The pack's sources/dependency-sources.json lists the tested ESP-IDF and
+Bouffalo SDK revisions, all ESP-IDF submodule revisions, upstream URLs and
+commit-specific archive links. SDKs retain their upstream licenses and
+notices. Downloading the main ESP-IDF archive alone does not include its
+submodules: retrieve the listed archives into their listed paths, or use
+Git as shown below. Keep the source directions beside the binary download.
+The release distributor remains responsible for continued source availability;
+a successful link check today is not a permanent availability guarantee.
+
+ESP32-S3
+1. Extract the entry's project-source archive. Install the tested ESP-IDF:
+
+   git clone --no-checkout https://github.com/espressif/esp-idf.git esp-idf
+   git -C esp-idf checkout --detach 7101770dc6db2667b3c477cc31365dd1acd6db4e
+   git -C esp-idf submodule update --init --recursive
+   ./esp-idf/install.sh esp32s3
+   . ./esp-idf/export.sh
+
+2. Extract sources/managed-components.tar.gz into the tangLoader project
+   root. It contains the exact mdns and littlefs sources, including nested
+   littlefs sources and upstream notices. Retain dependencies.lock; do not
+   upgrade the components while reproducing a release.
+3. Copy sources/s3-sdkconfig to a new build workspace. From the extracted
+   tangLoader root, use absolute paths for the configuration and build:
+
+   idf.py -B /path/to/output/s3 -D SDKCONFIG=/path/to/output/sdkconfig \
+     -D IDF_TARGET=esp32s3 -D PROJECT_VER=r9-50fe7bc build
+
+   PROJECT_VER records this release's original version string. The app was
+   built from tangLoader commit 50fe7bc; the packaged source is a later
+   commit whose differences from it are documentation and records only. Compiler
+   tools are installed by ESP-IDF's pinned tools.json; they are not bundled
+   with the firmware. This recipe rebuilds the project; it does not promise
+   byte-identical output across different host paths, dates or tool versions.
+
+BL616
+1. Extract the entry's project-source archive and obtain the SDK:
+
+   git clone --no-checkout https://github.com/bouffalolab/bouffalo_sdk.git bouffalo_sdk
+   git -C bouffalo_sdk checkout --detach 6ebf1d053287e0417bb37e2322dfda9665febf86
+
+2. Install the appropriate T-Head RISC-V toolchain. The tested macOS package
+   is pinned in dependency-sources.json and needs Rosetta on Apple Silicon.
+   Add its bin directory to PATH. From tangLoader/bl616/release_jtag:
+
+   make BL_SDK_BASE=/path/to/bouffalo_sdk BUILD_DIR=/path/to/output/bl616 \
+     CHIP=bl616 BOARD=bl616dk COMPILE_COMMANDS=ON
+
+3. Only build_out/release_jtag_bl616.bin is the application in this pack.
+   SDK-generated boot2, manufacturing, eFuse and OTA helpers are not install
+   inputs. Follow INSTALL.txt for the separate, section-only programming
+   procedure. Building these sources does not require a connected board.
+
+FPGA and DOS BIOS
+Use the core's build recipe and environment in its build receipt, with the
+matching platform source. Placement and other build options are recorded where recovered; do not infer bit-identical reproduction from a recipe alone. Game cores do
+not belong in FPGA boot flash. For DOSPGA, build the BIOS with the pinned
+JWasm version described in tools/asm/README.md before building the FPGA.
+Runtime/compiler license texts are in notices/dependencies. They do not
+replace the project and dependency sources or grant rights to user ROMs.
+
+Font data
+The current project-source archive contains all six repositories as siblings and includes the font sources and generated data. From
+its tangLoader directory, run python3 tools/build_fonts.py --check. From
+JSJ-DOSPGA-1.0, run python3 tools/build_fonts.py --platform ../tangLoader
+--check (on one line). Omit --check to regenerate, then rebuild the BIOS
+and affected FPGA cores. Native Unscii regular is used for BIOS 8x8 text;
+Terminus-derived tangLoader Console is used for the other text sizes.
+The older MCU source bundle is retained for the unchanged BL616 stub.
+The current S3 and FPGA sources share project-source.tar.gz; follow manifest.json.
+Archive ownership/timestamps are normalized; source file bytes are retained.
+
+S3 vendor-library permission and publication status
+LICENSING.txt contains the additional permission for JSJ Designs LLC's
+original S3 firmware code to link with Espressif's binary-only ESP-IDF
+libraries and the ESP32-S3's on-chip ROM code. Their implementation source
+is exempted, while source for our firmware, modifications, build scripts
+and available interface headers remains required. Vendor licenses and
+third-party obligations remain in force. Future dependency changes still
+require checking the components and their notices.
+
+Hardware acceptance applies to the exact binaries in the pack (RELEASE-TESTS.txt).
+The matching project archives and dependency sources ship beside the binaries;
+anyone redistributing the binaries must keep them available as described above.

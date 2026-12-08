@@ -1,0 +1,52 @@
+TANGLOADER UPDATES
+
+Use the release pack's manifest and SHA256SUMS.
+Back up the SD card and use a coherent firmware/core release with checksums.
+Read its migration notes before changing a partition layout or save format.
+
+ESP32-S3 firmware (over Wi-Fi, no USB cable)
+Open the web page, Board tab, "S3 firmware": choose the release's
+firmware/s3/tangloader.bin and press Update S3 firmware. Or from a computer:
+
+  curl -H 'X-TangLoader: 1' --data-binary @firmware/s3/tangloader.bin \
+    http://tangloader.local/api/firmware
+
+The S3 checks that it is a tangLoader image for the ESP32-S3, writes it to
+its spare slot, verifies it and restarts into it (about 15 s in all). The
+game or menu on the TV keeps running; cores, settings and Wi-Fi are kept.
+A trial image that resets before confirming startup is rolled back to the
+previous valid image on the next boot. A hang needs a reset first; failures
+after confirmation do not trigger automatic startup rollback. See RECOVERY.txt
+for qualification limits. GET /api/firmware shows the running version.
+
+Boards flashed before the 2026-12-07 layout (one "factory" slot, cores at
+0x310000) have no spare slot. They need one USB flash with INSTALL.txt's
+command, after which the cores are uploaded again (the cores partition
+moved); Wi-Fi settings are kept.
+
+Refresh browser tabs after updating, particularly across API/UI changes.
+
+Menu core
+Replace the menu in slot 0 with the approved bitstream and use Set default
+on that entry. This updates the Nano's FPGA flash boot image. Keep the menu
+as slot 0 and boot default. Check a power-cycle boot after the update.
+
+Game cores
+Replace the intended nonzero slot with the approved image. Preserve its
+System, types and database metadata; verify them in the Cores tab afterward.
+A test build may instead use an empty slot with no System until you accept it.
+Do not use Make core 0 + default for a game core. Core reordering is not an
+update requirement. Keep rollback images outside the active board library.
+
+SD content
+Leave user ROMs, saves, save states, INFO/art and THEMES in place. Copy only
+explicitly supplied pack files, with backups before intentional replacement.
+State compatibility can change with a core version; follow that core's
+release notes rather than assuming an old save state is always portable.
+
+Migrating from standalone DOSPGA
+Preserve the DOS card and previous approved image. Install the S3/BL616/menu
+platform as in INSTALL.txt, then upload the integrated DOSPGA as a nonzero
+core with System DOSPGA (development convention: slot 1). The loader menu
+replaces DOSPGA as the FPGA boot default. The original standalone flashing
+instructions do not apply to this integrated arrangement.

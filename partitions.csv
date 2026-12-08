@@ -1,0 +1,9 @@
+# Name,   Type, SubType, Offset,   Size
+# nvs keeps its place, so Wi-Fi credentials and settings survive the 2026-12-07 change.
+nvs,      data, nvs,     0x9000,   0x6000
+otadata,  data, ota,     0xf000,   0x2000
+# Two 2 MB application slots: S3 firmware updates over Wi-Fi (POST /api/firmware).
+ota_0,    app,  ota_0,   0x20000,  0x200000
+ota_1,    app,  ota_1,   0x220000, 0x200000
+# Core files on LittleFS (label "cores"), 11.9 MB: about 25 compressed GW2AR-18 cores.
+cores,    data, spiffs,  0x420000, 0xBE0000

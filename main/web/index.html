@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tangLoader</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--mute:#6b7385;--line:#e3e6ec;--acc:#2f6fed;--ok:#1f9d55;--bad:#d64545;--warn:#c98a00}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e6e9ef;--mute:#8d96a8;--line:#2b3240;--acc:#5b8cff;--ok:#3cc47c;--bad:#ff6b6b;--warn:#e0a82e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 2px}
+.sub{color:var(--mute);font-size:13px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.grid{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px}
+.grid div:nth-child(odd){color:var(--mute)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line);vertical-align:middle}
+th{border-top:0;color:var(--mute);font-weight:600;font-size:13px}
+td.num{font-variant-numeric:tabular-nums;color:var(--mute);font-size:13px}
+.name{font-weight:600}
+a{color:var(--fg);text-decoration:underline;text-decoration-color:var(--mute);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--acc);color:var(--acc)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;margin-left:6px;vertical-align:1px;border:1px solid currentColor}
+.tag.flash{color:var(--warn)}.tag.run{color:var(--ok)}
+button{font:inherit;font-size:13px;padding:6px 10px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;margin:2px}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.45;cursor:default}
+.actions{white-space:nowrap;text-align:right}
+input[type=text],input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row label{color:var(--mute);font-size:13px}
+#log{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;max-height:180px;overflow:auto;color:var(--mute)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+#busy{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:9}
+#busy>div{background:var(--card);padding:18px 22px;border-radius:10px;border:1px solid var(--line);font-weight:600;text-align:center}
+#busystop{display:none;margin:12px auto 0}
+.thumb{width:29px;height:40px;object-fit:contain;image-rendering:pixelated;vertical-align:middle;background:#000;border-radius:3px}
+.file{color:var(--mute);font-size:12px}
+#ried{display:none;padding:6px 2px 4px}
+tr.edrow>td{background:var(--bg);border-top:0}
+#ried .f{display:grid;grid-template-columns:max-content 1fr;gap:6px 10px;align-items:center;flex:1;min-width:260px}
+#ried .f label{color:var(--mute);font-size:13px}
+#ried input[type=text]{width:100%}
+#riart{width:224px;height:292px;background:#000;image-rendering:pixelated;border-radius:4px;flex:none}
+@media (max-width:620px){.hide-sm{display:none}.actions{text-align:left}}
+#appearance [hidden]{display:none!important}
+#appearance fieldset{border:0;padding:0;margin:0;min-width:0}
+#apPreview{display:block;max-width:100%;height:auto;margin:12px auto;background-color:#222;background-image:conic-gradient(#333 25%,transparent 0 50%,#333 0 75%,transparent 0);background-size:20px 20px}
+#apControls{margin-top:12px}#apControls label{display:flex;align-items:center;gap:6px}
+#apStatus{margin:10px 0;min-height:1.5em}#appearance select{max-width:100%}
+.core-table{overflow-x:auto}
+.core-action{padding:8px 2px;white-space:nowrap;width:1%}
+.core-action button{margin:0}
+.core-summary{cursor:pointer;white-space:nowrap}
+.core-toggle{display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:none;padding:4px 0;margin:0;text-align:left;font-weight:600}
+.core-toggle::before{content:'▸ ';color:var(--mute)}
+.core-toggle[aria-expanded=true]::before{content:'▾ '}
+.core-detail td{padding:10px 12px;background:var(--bg)}
+.core-detail .sub{margin:4px 0 0}
+
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin:16px 0 12px}
+.tabs button{margin:0;border-radius:7px;padding:8px 12px}
+.tabs button[aria-selected=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.tabs button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+.tab-panel[hidden]{display:none!important}
+.tab-panel{min-height:calc(100dvh - 240px)}
+.latest{display:flex;align-items:baseline;gap:8px;margin:0 0 12px;font-size:13px}
+#latest{overflow-wrap:anywhere;flex:1}
+.latest[hidden]{display:none}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.topbar .sub{margin-bottom:0}
+.volume{display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.volume svg{width:20px;height:20px;flex:none}
+.volume button{margin:0;min-width:32px;padding:4px 8px;font-size:18px}
+.volume input{width:120px;min-width:60px;accent-color:var(--acc)}
+#voltext{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+@media(max-width:400px){.volume{width:100%}.volume input{flex:1}}
+</style>
+</head>
+<body>
+<main>
+  <header class="topbar">
+    <div><h1>tangLoader</h1><div class="sub">Tang Nano 20K core manager</div></div>
+    <div class="volume" id="volume" role="group" aria-label="Master volume" title="Master volume · 0 is mute · In a game: Home + Up/Down">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M11 4 6 8H2v8h4l5 4Z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
+      <button id="volminus" aria-label="Decrease volume" onclick="volStep(-1)" disabled>−</button>
+      <input type="range" id="vol" aria-label="Volume" min="0" max="100" step="1" value="0" disabled oninput="volPreview(this.value)" onchange="volSet(Math.round(+this.value*31/100))">
+      <button id="volplus" aria-label="Increase volume" onclick="volStep(1)" disabled>+</button>
+      <span id="voltext">—</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Core manager sections">
+    <button id="tab-board" role="tab" aria-controls="panel-board" aria-selected="true" tabindex="0" onclick="selectTab('board')">Board</button>
+    <button id="tab-cores" role="tab" aria-controls="panel-cores" aria-selected="false" tabindex="-1" onclick="selectTab('cores')">Cores</button>
+    <button id="tab-add-core" role="tab" aria-controls="panel-add-core" aria-selected="false" tabindex="-1" onclick="selectTab('add-core')">Add core</button>
+    <button id="tab-library" role="tab" aria-controls="panel-library" aria-selected="false" tabindex="-1" onclick="selectTab('library')">ROM library</button>
+    <button id="tab-saves" role="tab" aria-controls="panel-saves" aria-selected="false" tabindex="-1" onclick="selectTab('saves')">Save states</button>
+    <button id="tab-appearance" role="tab" aria-controls="appearance" aria-selected="false" tabindex="-1" onclick="selectTab('appearance')">Appearance</button>
+    <button id="tab-log" role="tab" aria-controls="panel-log" aria-selected="false" tabindex="-1" onclick="selectTab('log')">Log</button>
+  </nav>
+  <div class="latest" id="latest-wrap" hidden><span id="latest" role="status" aria-live="polite"></span><button onclick="selectTab('log')">View log</button></div>
+  <section class="card tab-panel" id="panel-board" role="tabpanel" aria-labelledby="tab-board" tabindex="0">
+    <h2>Board</h2>
+    <div class="grid" id="state"><div>status</div><div>loading…</div></div>
+    <div class="row" style="margin-top:10px">
+      <button onclick="act('/api/reload','Reloading from flash…')">Reload from flash</button>
+      <button onclick="refresh();statesGet()">Refresh</button>
+    </div>
+    <h3 style="margin-top:18px">Controllers</h3>
+    <div id="usbinfo" class="muted">…</div>
+    <div id="usbroles"></div>
+    <h3 style="margin-top:18px">S3 firmware</h3>
+    <div id="fwinfo" class="muted">…</div>
+    <div class="row" style="margin-top:8px">
+      <input type="file" id="fwfile" accept=".bin">
+      <button onclick="fwUpdate()">Update S3 firmware</button>
+    </div>
+  </section>
+
+  <section class="card tab-panel" id="panel-saves" role="tabpanel" aria-labelledby="tab-saves" tabindex="0" hidden>
+    <h2>Save states</h2>
+    <div class="row" style="margin-bottom:6px">
+      <span id="sscrumbs" style="flex:1"></span>
+      <button id="sssort" onclick="ssSort()" title="Titles: alphabetical or most recently saved first" style="display:none"></button>
+      <button onclick="ssRunning()" title="The game last launched from the menu">Running game</button>
+      <button onclick="ssIndex(true)" title="Read the card again for save states">Refresh list</button>
+    </div>
+    <div id="sstitle" class="sub" style="margin-bottom:6px">loading…</div>
+    <div id="sschoose" class="row" style="margin-bottom:6px"></div>
+    <table><tbody id="states"></tbody></table>
+    <div class="sub" style="margin:8px 0 0">Platform, then game, then its saves, as the TV's Save states browser. Save and Load pause the running game for a moment, as the in-game menu does (not while that menu is open). Auto is written on Exit to menu. Files are the ones in STATES next to the ROM. Play starts any game from one of its states on the TV (the core and the ROM are loaded first; a running game is closed, its battery save written). Download works for any game; Save and Load work on the game that is running.</div>
+  </section>
+
+  <section class="card tab-panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" tabindex="0" hidden>
+    <h2>ROM library</h2>
+    <div class="row">
+      <label>Folder <select id="rifolder" onchange="riPick()"><option value="">reading the card…</option></select></label>
+      <button onclick="riFolders(true)" title="Look for ROM folders on the card again">&#8635;</button>
+      <label id="risyslabel" style="display:none">System <select id="risys" onchange="riOpen()"></select></label>
+      <button onclick="riOpen()">Open</button>
+      <button class="primary" onclick="riAutoAll()">Auto-fill missing</button>
+      <button onclick="riRefreshAll()" title="Fetch every matched game's box art again, and fill any empty details">Refresh all</button>
+      <button onclick="$('riup').click()" title="Copy ROM files from this computer into the folder above (a folder under ROMS, e.g. 0:/ROMS/A2600)">Upload ROMs</button>
+      <input type="file" id="riup" multiple style="display:none" onchange="riUpload()">
+    </div>
+    <div id="ristat" class="sub" style="margin:8px 0 4px"></div>
+    <table>
+      <thead><tr><th></th><th>Game</th><th class="hide-sm">Year</th><th class="hide-sm">Publisher</th><th class="hide-sm">Genre</th><th colspan="8"></th></tr></thead>
+      <tbody id="rirows"></tbody>
+    </table>
+    <div id="riedhome"><div id="ried">
+      <div class="row" style="align-items:flex-start;gap:16px">
+        <canvas id="riart" width="224" height="292"></canvas>
+        <div class="f">
+          <label>File</label><div id="rifile" class="name"></div>
+          <label>Name</label><input type="text" id="riname" maxlength="90">
+          <label>Year</label><input type="text" id="riyear" maxlength="7">
+          <label>Publisher</label><input type="text" id="ripub" maxlength="46">
+          <label>Developer</label><input type="text" id="ridev" maxlength="46">
+          <label>Genre</label><input type="text" id="rigenre" maxlength="38">
+          <label>Players</label><input type="number" id="riplayers" min="0" max="8" style="width:64px">
+          <label>Title</label><div class="row"><input type="text" id="rifind" list="rilist" placeholder="search titles" oninput="riFind()" style="flex:1"><button onclick="riUseTitle()">Use</button></div>
+          <label>Box art</label><div class="row"><input type="file" id="riimg" accept="image/*" onchange="riImage()"><button onclick="riNoArt()">None</button></div>
+        </div>
+      </div>
+      <datalist id="rilist"></datalist>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" onclick="riSave()">Save</button>
+        <button onclick="riAutoOne()">Auto-fill this one</button>
+        <button onclick="riClose()">Close</button>
+        <span id="rimatch" class="file"></span>
+      </div>
+    </div></div>
+    
+    <div class="sub" style="margin:8px 0 0">Refresh all fetches every matched game's box art again and fills empty details, keeping names and edits. Auto-fill reads each ROM's checksum from the card (about 6 s for a 384 KB ROM, once), matches it in No-Intro and takes the box art and details from libretro's databases (fetched by this browser from GitHub); for the CoCo ("Tandy - TRS-80 Color Computer"), MAME's cartridge list and a community box-art set. The menu then shows the clean names, with the art and details of the selected game. Files are kept in INFO next to the ROMs. Only while no game is running.</div>
+  </section>
+
+  <section class="card tab-panel" id="appearance" role="tabpanel" aria-labelledby="tab-appearance" tabindex="0" hidden>
+    <h2>Loader appearance</h2>
+    <p class="sub">Change a system's background, logo, or title. PNG, JPEG, and WebP images—including images made in ChatGPT—are converted here in your browser. Return to the loader before reading or saving pictures.</p>
+    <fieldset id="apFields" disabled>
+      <div class="row">
+        <label>Entry <select id="apEntry" onchange="apSelect()"></select></label>
+        <label>Picture <select id="apKind" onchange="apSelect()"><option value="background">Background</option><option value="logo">Logo</option><option value="title">Title image</option></select></label>
+        <button onclick="apLoad()">Load current picture</button>
+      </div>
+      <p id="apHelp" class="sub" style="margin:10px 0"></p>
+      <label>Choose image <input id="apFile" type="file" accept="image/png,image/jpeg,image/webp,.tlb,.json,.txt" onchange="apChoose()"></label>
+      <div id="apControls" class="row" hidden>
+        <label>Fit <select id="apFit" onchange="apConvert()"><option value="cover">Fill (crop edges)</option><option value="contain">Fit (black borders)</option></select></label>
+        <label>Horizontal <input id="apX" type="range" min="0" max="100" value="50" onchange="apConvert()"></label>
+        <label>Vertical <input id="apY" type="range" min="0" max="100" value="50" onchange="apConvert()"></label>
+        <label>Brightness <input id="apLight" type="range" min="20" max="100" value="100" onchange="apConvert()"><output id="apLightValue">100%</output></label>
+      </div>
+      <canvas id="apPreview" width="1024" height="600" hidden></canvas>
+      <div class="row" style="margin-top:12px">
+        <button id="apSave" class="primary" onclick="apSave()" disabled>Save to loader</button>
+        <button id="apDownload" onclick="apDownload()" disabled>Download backup</button>
+        <button class="danger" onclick="apRemove()">Remove from loader</button>
+      </div>
+    </fieldset>
+    <div id="apStatus" role="status" aria-live="polite" class="sub">Choose an entry and a picture.</div>
+    <div class="sub">If Chrome flags a backup as an insecure download, it needs your confirmation in Chrome’s downloads panel. Nothing changes until you save. Saving a background to the SD card can take about a minute. The loader reloads it automatically; select that system on the TV to see it. Removing a logo or title restores its text; removing a background restores the plain menu.</div>
+  </section>
+
+  <section class="card tab-panel" id="panel-cores" role="tabpanel" aria-labelledby="tab-cores" tabindex="0" hidden>
+    <h2>Cores</h2>
+    <div class="core-table"><table>
+      <thead><tr><th>#</th><th>Name <span class="sub">(click for details)</span></th><th></th></tr></thead>
+      <tbody id="cores"><tr><td colspan="10">loading…</td></tr></tbody>
+    </table></div>
+    <div class="sub" style="margin:8px 0 0">Load = run from SRAM until power-off (~5 s). Set default = write to the Nano's flash so it boots this core (~20 s). Make core 0 + default = promote a core: it swaps places with core 0 and becomes the boot default. &#8593;/&#8595; reorder (slot 0 only changes through promote).</div>
+  </section>
+
+  <section class="card tab-panel" id="panel-add-core" role="tabpanel" aria-labelledby="tab-add-core" tabindex="0" hidden>
+    <h2>Add core</h2>
+    <div class="row">
+      <input type="file" id="file" accept=".fs,.tlc">
+      <label>Name <input type="text" id="cname" size="18" placeholder="from file name"></label>
+      <label>Slot <input type="number" id="cid" min="0" max="99" style="width:64px" placeholder="auto"></label>
+      <label>Opens <input type="text" id="ctypes" size="10" placeholder="e.g. a26,bin"></label>
+      <label>ROM info <input type="text" id="cdb" size="16" placeholder="e.g. Atari - 2600"></label>
+      <label>System <input type="text" id="csys" size="10" placeholder="e.g. NES"></label>
+      <button class="primary" onclick="upload()">Upload</button>
+    </div>
+    <div class="sub" style="margin:8px 0 0">Gowin .fs (converted and compressed in this browser) or a .tlc from tools/fs2core.py. Same slot replaces. Opens = the file extensions the core plays (the menu opens those files in it); ROM info = the libretro system name the ROM library looks games up in. System = its name on the TV's home screen; a core without one (a test build) stays off the home screen. For console and computer systems, Main selects the core the home screen starts. Arcade selects the core separately for each game. All can be changed later (Types); left empty, a replaced core keeps its own.</div>
+  </section>
+
+  <section class="card tab-panel" id="panel-log" role="tabpanel" aria-labelledby="tab-log" tabindex="0" hidden>
+    <h2>Log</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<div id="busy"><div><div id="busytext">Working…</div><button id="busystop" onclick="riStop=true;this.textContent='Stopping…'">Stop</button></div></div>
+<script src="/appearance.js"></script>
+<script>
+/* Add the write guard only to our own API, never to artwork providers. */
+function apiFetch(url,opt={}){
+  const target=new URL(url,location.href),headers=new Headers(opt.headers);
+  const method=(opt.method||'GET').toUpperCase();
+  if(target.origin===location.origin&&target.pathname.startsWith('/api/')&&method!=='GET'&&method!=='HEAD')headers.set('X-TangLoader','1');
+  return fetch(url,{...opt,headers});
+}
+const $=id=>document.getElementById(id);
+const sectionTabs=['board','cores','add-core','library','saves','appearance','log'];
+let pageReady=false,folderListReady=false,folderListLoading=null;
+function ensureFolderList(){
+  if(folderListReady)return Promise.resolve();
+  if(!folderListLoading)folderListLoading=riFolders(false).finally(()=>{folderListLoading=null});
+  return folderListLoading;
+}
+function selectTab(key,record=true){
+  if(!sectionTabs.includes(key))key='board';
+  for(const id of sectionTabs){
+    const active=id===key,button=$('tab-'+id);
+    $(id==='appearance'?id:'panel-'+id).hidden=!active;
+    button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
+  }
+  try{localStorage.setItem('sectionTab',key)}catch(e){}
+  if(record&&location.hash!=='#'+key)history.pushState(null,'','#'+key);
+  window.scrollTo(0,0);
+  if(pageReady&&key==='library')ensureFolderList();
+}
+document.querySelector('.tabs').addEventListener('keydown',e=>{
+  const i=sectionTabs.findIndex(id=>'tab-'+id===e.target.id);if(i<0)return;
+  let n;if(e.key==='ArrowRight')n=(i+1)%sectionTabs.length;
+  else if(e.key==='ArrowLeft')n=(i+sectionTabs.length-1)%sectionTabs.length;
+  else if(e.key==='Home')n=0;else if(e.key==='End')n=sectionTabs.length-1;else return;
+  e.preventDefault();selectTab(sectionTabs[n]);$('tab-'+sectionTabs[n]).focus();
+});
+function restoreTab(){
+  let key=location.hash.slice(1);
+  if(!key)try{key=localStorage.getItem('sectionTab')}catch(e){}
+  selectTab(key,false);
+}
+window.addEventListener('popstate',restoreTab);
+window.addEventListener('hashchange',restoreTab);
+restoreTab();
+let cores=[], st=null;
+function log(msg,cls){const d=document.createElement('div');d.textContent=new Date().toLocaleTimeString()+'  '+msg;if(cls)d.className=cls;$('log').prepend(d);$('latest').textContent=msg;$('latest').className=cls||'';$('latest-wrap').hidden=false}
+function busy(t){$('busytext').textContent=t||'Working…';$('busy').style.display=t?'flex':'none'}
+const hex=(v,w)=>'0x'+(v>>>0).toString(16).toUpperCase().padStart(w||8,'0');
+const kb=n=>(n/1024).toFixed(0)+' KB';
+
+let volLevel=null,volPending=null,volSaving=false,volRevision=0;
+function volPreview(percent){
+  volRevision++;
+  $('voltext').textContent=percent+'%';
+  $('vol').setAttribute('aria-valuetext',percent==='0'||percent===0?'Muted':percent+' percent');
+}
+function volShow(level){
+  volLevel=level;
+  const percent=Math.round(level*100/31);
+  $('vol').value=percent;volPreview(percent);
+  $('vol').disabled=false;$('volminus').disabled=level===0;$('volplus').disabled=level===31;
+}
+function volStep(delta){if(volLevel!==null)volSet(volLevel+delta)}
+async function volSet(level){
+  level=Math.max(0,Math.min(31,Math.round(level)));
+  volShow(level);volPending=level;
+  if(volSaving)return;
+  volSaving=true;
+  try{
+    while(volPending!==null){
+      const next=volPending;volPending=null;
+      const response=await apiFetch('/api/volume?level='+next,{method:'POST'});
+      const r=await response.json();
+      if(!response.ok||!Number.isInteger(r.level))throw new Error(r.msg||'could not set volume');
+      if(volPending===null)volShow(r.level);
+    }
+  }catch(e){volPending=null;log('volume: '+e.message,'bad')}
+  finally{volSaving=false;volGet()}
+}
+async function volGet(){
+  if(volSaving||$('volume').contains(document.activeElement))return;
+  const revision=volRevision;
+  try{
+    const response=await fetch('/api/volume'),r=await response.json();
+    if(response.ok&&Number.isInteger(r.level)&&!volSaving&&revision===volRevision&&!$('volume').contains(document.activeElement))volShow(r.level);
+  }catch(e){}
+}
+async function fwInfo(){try{const j=await (await fetch('/api/firmware')).json();$('fwinfo').textContent=j.ok?('Running '+j.version+' (built '+j.built+') from '+j.running+(j.ota?'':' - no update slot: flash once over USB')):'unknown'}catch(e){$('fwinfo').textContent='unknown'}}
+async function fwUpdate(){const f=$('fwfile').files[0];if(!f){log('Choose build/tangloader.bin first','bad');return}
+ if(!confirm('Update the S3 firmware to '+f.name+'? The S3 restarts afterwards; the game or menu on the TV keeps running.'))return;
+ log('Uploading S3 firmware ('+Math.round(f.size/1024)+' KB)…');
+ try{const j=await (await apiFetch('/api/firmware',{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}})).json();log(j.msg,j.ok?'ok':'bad');
+  if(j.ok){log('Waiting for the S3 to restart…');for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,1500));try{const r=await fetch('/api/firmware');if(r.ok){await fwInfo();log('S3 is back: '+$('fwinfo').textContent,'ok');return}}catch(e){}}log('The S3 has not answered yet; reload the page in a moment','bad')}}
+ catch(e){log('Firmware update failed: '+e,'bad')}}
+/* Controllers: what is in use, what is not and why, and receiver roles (docs/USB.md "Not in use") */
+let usbEdit=false;
+const roleBits=r=>['gamepad','keyboard','mouse'].filter((n,i)=>r&(1<<i)).join(' + ');
+const usbId=d=>d.vid.toString(16).padStart(4,'0')+d.pid.toString(16).padStart(4,'0');
+const usbName=d=>esc(d.name||('USB device '+usbId(d).replace(/^(....)/,'$1:').toUpperCase()));
+async function usbGet(){
+  if(usbEdit)return;
+  try{usbShow(await (await fetch('/api/usb')).json())}catch(e){$('usbinfo').textContent='unknown'}
+}
+function usbShow(j){
+  let h=j.control?'<span class="ok">A USB gamepad or keyboard is set up.</span>':'<span class="bad">No USB gamepad or keyboard is set up: the TV menu cannot be controlled from USB.</span>';
+  if(j.issues&&j.issues.length){
+    h+='<div style="margin-top:6px"><b>Not in use:</b></div><ul style="margin:4px 0">'+j.issues.map(i=>'<li>'+(i.vid||i.pid?usbName(i):'USB device on hub port '+i.port)+(i.kind!=='device'?' ('+i.kind+')':'')+': '+esc(i.text)+'</li>').join('')+'</ul>';
+    if(j.issues.some(i=>i.reason===1||i.reason===2))h+='<div class="sub">The loader uses at most 4 USB inputs. A receiver that offers both a keyboard and a mouse uses two of them. Gamepads and keyboards come first; a mouse gives way. Choose below what each receiver supplies.</div>';
+  }
+  $('usbinfo').innerHTML=h;
+  const ds=(j.devices||[]).filter(d=>d.adv&6);
+  if(!ds.length){$('usbroles').innerHTML='';return}
+  const dup=id=>ds.filter(d=>usbId(d)===id).length>1;
+  $('usbroles').innerHTML='<table style="margin-top:8px"><thead><tr><th>Device</th><th>In use</th><th>Supplies</th></tr></thead><tbody>'+ds.map(d=>{
+    const opts=[[7,'Automatic (everything it offers)']];
+    if(d.adv&2)opts.push([2,'Keyboard only']);
+    if(d.adv&4)opts.push([4,'Mouse only']);
+    opts.push([0,'Nothing (not used)']);
+    if(!opts.some(o=>o[0]===d.roles))opts.push([d.roles,'Custom: '+(roleBits(d.roles)||'nothing')]);
+    return '<tr><td>'+usbName(d)+(dup(usbId(d))?'<div class="sub">The setting applies to every receiver of this model.</div>':'')+'</td><td>'+(roleBits(d.active)||'nothing')+'</td><td><select data-usb="'+usbId(d)+'" data-was="'+d.roles+'" onchange="usbEdit=true">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===d.roles?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></td></tr>'}).join('')+
+    '</tbody></table><div class="row" style="margin-top:8px"><button class="primary" onclick="usbApply()">Apply</button><button onclick="usbEdit=false;usbGet()">Cancel</button></div>';
+}
+async function usbApply(){
+  const seen=new Set(),set=[];
+  document.querySelectorAll('select[data-usb]').forEach(e=>{if(!seen.has(e.dataset.usb)&&e.value!==e.dataset.was){seen.add(e.dataset.usb);set.push(e.dataset.usb+':'+e.value)}});
+  usbEdit=false;
+  if(!set.length){usbGet();return}
+  try{const j=await (await apiFetch('/api/usb?set='+set.join(','),{method:'POST'})).json();log(j.msg,j.ok?'ok':'bad')}catch(e){log('USB setting failed: '+e,'bad')}
+  busy('Setting up USB devices again…');
+  await new Promise(r=>setTimeout(r,4000));busy();usbGet();
+}
+async function refresh(){
+  volGet();usbGet();
+  try{
+    const [s,c]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/cores').then(r=>r.json())]);
+    st=s;cores=c;render();apEntries();
+  }catch(e){log('refresh failed: '+e,'bad')}
+}
+function running(){
+  if(!st||!st.fpga.bus_clear||!st.fpga.done)return null;
+  return cores.find(c=>c.usercode&&c.usercode===st.fpga.usercode)||null;
+}
+const coreExpanded=new Set();
+const coreExpandKey=c=>c.id+':'+c.crc;
+function toggleCore(id){
+  const c=cores.find(c=>c.id===id);if(!c)return;
+  const key=coreExpandKey(c),open=!coreExpanded.has(key);
+  if(open)coreExpanded.add(key);else coreExpanded.delete(key);
+  $('core-detail-'+id).hidden=!open;
+  $('core-toggle-'+id).setAttribute('aria-expanded',String(open));
+}
+function render(){
+  const f=st.fpga, run=running(), fl=cores.find(c=>c.id===st.flash.core&&c.crc===st.flash.crc);
+  let fpga;
+  if(st.busy)fpga='busy';
+  else if(f.sampled===false)fpga='JTAG status temporarily unavailable (the loader is using it); refresh in a moment';
+  else if(!f.bus_clear)fpga='<span class="bad">JTAG lines driven by the BL616 (Nano on PC USB?)</span>';
+  else fpga=(f.done?'<span class="ok">configured</span>':'<span class="bad">not configured</span>')+' · usercode '+hex(f.usercode)+(run?' · <b>'+esc(run.name)+'</b>':'');
+  const pct=st.storage.total?Math.round(st.storage.used*100/st.storage.total):0;
+  $('state').innerHTML=
+    '<div>FPGA</div><div>'+fpga+'</div>'+
+    '<div>Boot default</div><div>'+(fl?esc(fl.name)+' (#'+fl.id+')':'unknown (not written by tangLoader)')+'</div>'+
+    '<div>Storage</div><div>'+kb(st.storage.used)+' of '+kb(st.storage.total)+' ('+pct+'%)</div>'+
+    '<div>WiFi</div><div>'+esc(st.wifi)+'</div>';
+  const tb=$('cores');
+  if(!cores.length){tb.innerHTML='<tr><td colspan="10">No cores yet. Add one below.</td></tr>';return}
+  tb.innerHTML=cores.map(c=>{
+    const expanded=coreExpanded.has(coreExpandKey(c));
+    const arcade=(c.sys||'').toLowerCase()==='arcade';
+    const tags=(fl&&fl.id===c.id?'<span class="tag flash">boot default</span>':'')+(run&&run.id===c.id?'<span class="tag run">running</span>':'');
+    const meta='<div class="sub" style="margin:2px 0 0">'+(c.types?'opens '+c.types.split(',').map(t=>'.'+esc(t)).join(' '):'opens no files')+(c.db?' · ROM info: '+esc(c.db):'')+' · '+(c.sys?esc(c.sys)+(arcade?' (core selected by game)':c.main?' (main core)':' (not the main core)'):'not on the home screen')+(c.sets?' · arcade: '+esc(c.sets):'')+'</div>';
+    const cell=html=>'<td class="core-action" onclick="event.stopPropagation()">'+html+'</td>';
+    return '<tr class="core-summary" onclick="toggleCore('+c.id+')"><td class="num">'+c.id+'</td><td><button class="core-toggle" id="core-toggle-'+c.id+'" title="'+esc(c.name)+'" aria-expanded="'+expanded+'" aria-controls="core-detail-'+c.id+'" onclick="event.stopPropagation();toggleCore('+c.id+')">'+esc(c.name)+'</button></td>'+
+      cell((c.id>1?'<button title="Move up" onclick="coreAct('+c.id+',\'up\')">&#8593;</button>':''))+
+      cell((c.id>0?'<button title="Move down" onclick="coreAct('+c.id+',\'down\')">&#8595;</button>':''))+
+      cell('<button class="primary" onclick="coreAct('+c.id+',\'load\')">Load</button>')+
+      cell((c.id?'<button onclick="coreAct('+c.id+',\'promote\')">Make core 0 + default</button>':'<button onclick="coreAct('+c.id+',\'flash\')">Set default</button>'))+
+      cell('<button onclick="coreAct('+c.id+',\'verify\')">Verify</button>')+
+      cell((c.sys&&!arcade&&!c.main?'<button title="The core the home screen starts for '+esc(c.sys)+'" onclick="coreAct('+c.id+',\'default\')">Main</button>':''))+
+      cell('<button title="File types it opens, ROM-info system, home-screen system" onclick="coreMeta('+c.id+')">Types</button>')+
+      cell('<button class="danger" onclick="coreAct('+c.id+',\'delete\')">Delete</button>')+'</tr>'+
+      '<tr class="core-detail" id="core-detail-'+c.id+'"'+(expanded?'':' hidden')+'><td colspan="10"><span class="name">'+esc(c.name)+'</span>'+tags+' <button onclick="coreRename('+c.id+')">Rename</button>'+
+      '<div class="sub">Size: '+kb(c.comp)+(c.format?'':' raw')+' · Built: '+esc(c.created||'unknown')+'</div>'+meta+'</td></tr>'}).join('');
+}
+let ss=null,ssIx=null;
+/* the view: level 0 platforms, 1 the platform's games, 2 one game's saves (key = its ROM path; '' = last launched) */
+const ssv={level:2,core:null,key:'',title:''};
+let ssRecent=localStorage.getItem('ssSort')==='recent';
+const ssKey=()=>ssv.key;
+const ssQ=()=>ssKey()?'?rom='+encodeURIComponent(ssKey()):'';
+async function ssIndex(refresh){
+  busy(refresh?'Looking for save states on the card…':'');
+  try{const j=await fetch('/api/states/index'+(refresh?'?refresh=1':'')).then(r=>r.json());if(!j.ok)throw new Error(j.msg);ssIx=j}
+  catch(e){ssIx=null;log('save states: '+e.message,'bad')}
+  busy();
+  if(ssv.level<2)renderStates();
+}
+async function ssGo(level,core,key,title){
+  ssv.level=level;
+  if(core!==undefined)ssv.core=core;
+  if(key!==undefined)ssv.key=key,ssv.title=title||'';
+  if(level<2){if(!ssIx)await ssIndex(false);renderStates();return}
+  statesGet();
+}
+function ssRunning(){ssv.core=null;ssGo(2,null,'','')}
+function ssSort(){ssRecent=!ssRecent;localStorage.setItem('ssSort',ssRecent?'recent':'name');renderStates()}
+function ssPlat(){return ssIx&&ssIx.platforms.find(p=>p.core===ssv.core)}
+function ssCrumbs(){
+  const c=['<a href="#" onclick="ssGo(0);return false">Save states</a>'],p=ssPlat();
+  if(ssv.level>=1&&p)c.push('<a href="#" onclick="ssGo(1);return false">'+esc(p.name)+'</a>');
+  if(ssv.level===2)c.push('<span class="name">'+esc(ssv.key?ssv.title:(ss&&ss.rom||'Running game'))+'</span>');
+  $('sscrumbs').innerHTML=c.join(' &rsaquo; ');
+  const so=$('sssort');so.style.display=ssv.level===1?'':'none';so.textContent='Sort: '+(ssRecent?'recent first':'A-Z');
+}
+async function statesGet(){
+  try{ss=await fetch('/api/states'+ssQ()).then(r=>r.json())}catch(e){ss={ok:false,msg:String(e)}}
+  renderStates();
+}
+function ssDownload(slot){location.href='/api/states/'+slot+'/file'+ssQ()}
+/* start the game from a state (core= when more than one core opens its files) */
+async function statePlay(slot,core){
+  const key=ssKey()||(ss&&ss.key);if(!key)return;
+  const label=slot?'slot '+slot:'Auto',nm=$('sscrumbs').querySelector('.name');
+  if(core==null&&!confirm('Start '+(nm?nm.textContent:'this game')+' from '+label+' on the TV? A running game is closed first (its battery save is written).'))return;
+  busy('Starting from '+label+'…');
+  let j;
+  try{j=await apiFetch('/api/states/'+slot+'/play?rom='+encodeURIComponent(key)+(core!=null?'&core='+core:''),{method:'POST'}).then(r=>r.json())}
+  catch(e){j={ok:false,msg:String(e)}}
+  busy();
+  const ch=$('sschoose');
+  if(j.choose){
+    ch.innerHTML='<span>'+esc(j.msg)+':</span>'+j.choose.map(c=>'<button onclick="statePlay('+slot+','+c.id+')">Core '+c.id+': '+esc(c.name)+'</button>').join('')+
+      '<button onclick="$(\'sschoose\').innerHTML=\'\'">Cancel</button>';
+    return;
+  }
+  ch.innerHTML='';
+  log(j.msg,j.ok?'ok':'bad');
+  statesGet();
+}
+function renderStates(){
+  const tb=$('states');
+  ssCrumbs();
+  if(ssv.level===0){
+    const ps=ssIx?ssIx.platforms:[];
+    $('sstitle').textContent=ssIx?(ps.length?'':'No save states on the card yet.'):'Card not readable';
+    tb.innerHTML=ps.map(p=>'<tr><td class="name"><a href="#" onclick="ssGo(1,'+p.core+');return false">'+esc(p.name)+'</a></td><td class="num">'+
+      p.games.length+' game'+(p.games.length===1?'':'s')+'</td></tr>').join('');
+    return;
+  }
+  if(ssv.level===1){
+    const p=ssPlat();
+    if(!p){ssGo(0);return}
+    const gs=p.games.slice().sort((a,b)=>ssRecent&&b.newest!==a.newest?b.newest-a.newest:a.title.localeCompare(b.title,undefined,{sensitivity:'base'})||a.key.localeCompare(b.key));
+    $('sstitle').textContent='';
+    const file=k=>k.slice(k.lastIndexOf('/')+1),dup=t=>gs.filter(x=>x.title.toLowerCase()===t.toLowerCase()).length>1;
+    tb.innerHTML=gs.map(g=>'<tr><td class="name"><a href="#" data-key="'+esc(g.key)+'" data-title="'+esc(g.title)+'" onclick="ssGo(2,undefined,this.dataset.key,this.dataset.title);return false">'+
+      esc(g.title)+'</a>'+(dup(g.title)?' <span class="sub">('+esc(file(g.key))+')</span>':'')+'</td><td class="num">'+g.states+' save'+(g.states===1?'':'s')+(g.age?', '+esc(g.age):'')+'</td></tr>').join('');
+    return;
+  }
+  if(!ss||!ss.ok){$('sstitle').textContent='Card not readable: '+(ss&&ss.msg||'');tb.innerHTML='';return}
+  if(!ss.rom){$('sstitle').textContent='No game launched from the menu yet.';tb.innerHTML='';return}
+  $('sstitle').innerHTML=ss.running?'<span class="tag run">running</span>':'<span>(not running: download only)</span>';
+  tb.innerHTML=ss.slots.map(x=>{
+    const label=x.slot?'Slot '+x.slot:'Auto';
+    return '<tr><td class="name" style="width:5em">'+label+'</td><td class="num">'+(x.used?esc(x.age||'saved'):'empty')+'</td><td class="actions">'+
+      (x.slot?'<button '+(ss.running?'':'disabled ')+'onclick="stateAct('+x.slot+',\'save\')">Save</button>':'')+
+      '<button class="primary" '+(ss.running&&x.used?'':'disabled ')+'onclick="stateAct('+x.slot+',\'load\')">Load</button>'+
+      '<button '+(x.used?'':'disabled ')+'title="Start this game from this state on the TV" onclick="statePlay('+x.slot+')">Play</button>'+
+      '<button '+(x.used?'':'disabled ')+'onclick="ssDownload('+x.slot+')">Download</button></td></tr>'}).join('');
+}
+async function stateAct(slot,a){
+  const x=ss.slots[slot],label=slot?'slot '+slot:'Auto';
+  if(a==='save'&&x.used&&!confirm('Save over '+label+' ('+(x.age||'used')+')?'))return;
+  busy(a==='save'?'Saving to '+label+'…':'Loading '+label+'…');
+  try{const r=await apiFetch('/api/states/'+slot+'/'+a,{method:'POST'});const j=await r.json();log(j.msg,j.ok?'ok':'bad')}
+  catch(e){log('request failed: '+e,'bad')}
+  if(a==='save')ssIx=null;
+  busy();statesGet();
+}
+function esc(s){return String(s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]))}
+
+async function act(url,label){
+  busy(label);
+  try{const r=await apiFetch(url,{method:'POST'});const j=await r.json();log(j.msg,j.ok?'ok':'bad')}
+  catch(e){log('request failed: '+e,'bad')}
+  busy();refresh();
+}
+function coreAct(id,a){
+  const c=cores.find(x=>x.id===id),n=c?c.name:('#'+id);
+  if(a==='flash'&&!confirm('Write "'+n+'" to the Nano\'s flash as the boot default?'))return;
+  if(a==='delete'&&!confirm('Delete "'+n+'" from tangLoader?'))return;
+  if(a==='promote'&&!confirm('Make "'+n+'" core 0 and write it to the Nano\'s flash as the boot default? The current core 0 moves to slot '+id+'.'))return;
+  const labels={up:'Moving '+n+' up…',down:'Moving '+n+' down…',promote:'Making '+n+' core 0 and writing flash (~20 s)…',load:'Loading '+n+' into SRAM…',flash:'Writing '+n+' to flash (~20 s)…',verify:'Comparing flash with '+n+'…',delete:'Deleting…',default:'Making '+n+' the main core…'};
+  act('/api/cores/'+id+'/'+a,labels[a]);
+}
+
+function coreRename(id){
+  const c=cores.find(x=>x.id===id);if(!c)return;
+  const name=prompt('Display name (empty restores the uploaded name). System and game settings stay the same.',c.name);
+  if(name===null)return;
+  const label=name.trim();
+  if(new TextEncoder().encode(label).length>63||/[\x00-\x1f\x7f]/.test(label)){alert('Use a name of at most 63 UTF-8 bytes, without control characters.');return}
+  act('/api/cores/'+id+'/meta?label='+encodeURIComponent(label),'Saving name…');
+}
+
+async function coreMeta(id){
+  const c=cores.find(x=>x.id===id);if(!c)return;
+  const t=prompt('File extensions "'+c.name+'" opens, comma separated (e.g. nes, or a26,bin). Empty = none.',c.types||'');if(t===null)return;
+  const d=prompt('libretro system name for the ROM library (e.g. Nintendo - Nintendo Entertainment System, Atari - 2600, Tandy - TRS-80 Color Computer). Empty = none.',c.db||'');if(d===null)return;
+  const y=prompt('System on the TV\'s home screen (e.g. NES, CoCo 2). Empty = not on the home screen (a test build).',c.sys||'');if(y===null)return;
+  act('/api/cores/'+id+'/meta?types='+encodeURIComponent(t)+'&db='+encodeURIComponent(d)+'&sys='+encodeURIComponent(y),'Saving…');
+}
+
+/* ---- .fs -> core file (must match main/core_image.h) ---- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(d){let c=0xFFFFFFFF;for(let i=0;i<d.length;i++)c=CRC[(c^d[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+async function fsToCore(text,name){
+  const hdr={},lines=[];let bits=0;
+  for(const raw of text.split(/\r?\n/)){
+    const t=raw.trim();if(!t)continue;
+    if(t.startsWith('//')){const i=t.indexOf(':');if(i>0)hdr[t.slice(2,i).trim()]=t.slice(i+1).trim();continue}
+    if(/[^01]/.test(t))throw new Error('not a Gowin .fs bitstream');
+    if(t.length%8)throw new Error('bitstream line length not a multiple of 8');
+    lines.push(t);bits+=t.length;
+  }
+  if((hdr.Encryption||'OFF')!=='OFF')throw new Error('encrypted bitstreams are not supported');
+  const data=new Uint8Array(bits/8);let o=0;
+  for(const l of lines)for(let i=0;i<l.length;i+=8)data[o++]=parseInt(l.substr(i,8),2);
+  const comp=new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  const h=new Uint8Array(128),dv=new DataView(h.buffer);
+  const checksum=parseInt(hdr.CheckSum||'0',16)||0, usercode=parseInt(hdr.UserCode||hdr.CheckSum||'0',16)||0;
+  const idcode={'GW2AR-18':0x81B,'GW2A-18':0x81B}[hdr.Device]||0;
+  [0x32434C54,data.length,crc32(data),checksum,usercode,idcode,comp.length,1].forEach((v,i)=>dv.setUint32(i*4,v>>>0,true));
+  h.set(new TextEncoder().encode(name).slice(0,63),32);
+  h.set(new TextEncoder().encode(hdr['Created Time']||'').slice(0,31),96);
+  const out=new Uint8Array(128+comp.length);out.set(h);out.set(comp,128);
+  log('converted: '+hdr.Device+', '+data.length+' bytes -> '+comp.length+' compressed, checksum '+hex(checksum,4));
+  return out;
+}
+async function upload(){
+  const f=$('file').files[0];if(!f){log('choose a file first','bad');return}
+  const name=($('cname').value||f.name.replace(/\.(fs|tlc)$/i,'')).slice(0,63);
+  const id=$('cid').value;
+  try{
+    busy('Converting '+f.name+'…');
+    const body=/\.tlc$/i.test(f.name)?new Uint8Array(await f.arrayBuffer()):await fsToCore(await f.text(),name);
+    if(id!==''&&cores.some(c=>c.id===+id)&&!confirm('Replace core #'+id+'?')){busy();return}
+    busy('Uploading '+(body.length/1024).toFixed(0)+' KB…');
+    const q=[];if(id!=='')q.push('id='+id);
+    const ty=$('ctypes').value.trim(),db=$('cdb').value.trim(),sy=$('csys').value.trim();
+    if(ty)q.push('types='+encodeURIComponent(ty));if(db)q.push('db='+encodeURIComponent(db));if(sy)q.push('sys='+encodeURIComponent(sy));
+    const r=await apiFetch('/api/cores'+(q.length?'?'+q.join('&'):''),{method:'POST',body,headers:{'Content-Type':'application/octet-stream'}});
+    const j=await r.json();log(j.msg,j.ok?'ok':'bad');
+  }catch(e){log('upload failed: '+e.message,'bad')}
+  busy();refresh();
+}
+/* ---- ROM library: INFO/INDEX.TXT + INFO/<rom>.ART (docs/ROMINFO.md) ---- */
+const LR='https://raw.githubusercontent.com/libretro/libretro-database/master/';
+/* the libretro system of the folder open: from the core that opens its files
+   (core metadata "db", e.g. "Nintendo - Nintendo Entertainment System") */
+let riSys='';
+function riSysSet(db){if(db!==riSys){riSys=db;riDb=null;riArtNames=null}}
+/* Systems libretro has no databases for: checksums and details from a MAME
+   software list (CC0-1.0; one ROM per entry, its CRC the whole file's), box
+   art from a thumbnail repo in libretro's layout named "Title (Year)". */
+const RI_MAME={
+  'Tandy - TRS-80 Color Computer':{list:'coco_cart',art:'WizzardSK/Tandy_-_TRS-80_Color_Computer'},
+};
+const riMame=()=>RI_MAME[riSys];
+const riSrc=()=>riMame()?'MAME':'No-Intro'; /* where titles come from, for messages */
+const riRepo=()=>riMame()?riMame().art:'libretro-thumbnails/'+riSys.replace(/ /g,'_');
+const LRDB=()=>encodeURIComponent(riSys)+'.dat';
+const LRART=()=>'https://raw.githubusercontent.com/'+riRepo()+'/master/Named_Boxarts/';
+function riNeedSys(){if(!riSys)throw new Error('no ROM-info system for these files: set it on the core that opens them (Cores, Types)')}
+/* the stored cores that open a file, by its extension */
+function riClaims(f){const m=f.match(/\.([^.]+)$/);if(!m)return [];const e=m[1].toLowerCase();return cores.filter(c=>(c.types||'').split(',').includes(e))}
+const ART_W=224, ART_H=292, ART_STRIDE=224; /* shown at 1x on the TV */
+let ri={dir:'',rows:[],extra:[]}, riDb=null, riCur=-1, riPend=null, riStop=false;
+const riFields=['file','crc','name','year','publisher','developer','genre','players','art','match'];
+const riCard=p=>'/api/card/file?path='+encodeURIComponent(p);
+function riInfo(f){return ri.dir.replace(/\/$/,'')+'/INFO/'+f}
+function riArtName(file){return file.replace(/\.[^.]*$/,'')+'.ART'}
+function riThmName(file){return file.replace(/\.[^.]*$/,'')+'.THM'}
+function riStat(t,cls){$('ristat').textContent=t;$('ristat').className='sub'+(cls?' '+cls:'')}
+async function riJson(url,opt){const r=await apiFetch(url,opt);const j=await r.json();if(!j.ok)throw new Error(j.msg);return j}
+
+/* the folder picker: the card's folders holding files a stored core opens (the S3 keeps the list) */
+async function riFolders(refresh){
+  const sel=$('rifolder'),cur=(sel.value&&sel.value!=='+new'?sel.value:localStorage.getItem('riFolder'))||'';
+  if(refresh)busy('Looking for ROM folders on the card…');
+  let fs=[];
+  try{fs=(await riJson('/api/card/folders'+(refresh?'?refresh=1':''))).folders;folderListReady=true}catch(e){folderListReady=false;riStat('ROM folders: '+e.message,'bad')}
+  if(refresh)busy();
+  if(cur&&!fs.includes(cur))fs.push(cur); /* a new folder not uploaded to yet */
+  fs.sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:'base'}));
+  sel.innerHTML=(fs.length?'':'<option value="">no ROM folders found</option>')+fs.map(f=>'<option'+(f===cur?' selected':'')+'>'+esc(f)+'</option>').join('')+
+    '<option value="+new">New folder under ROMS…</option>';
+  if(fs.length&&!fs.includes(cur))sel.value=fs[0];
+}
+function riPick(){
+  const sel=$('rifolder');
+  if(sel.value==='+new'){
+    const nm=(prompt('New folder under 0:/ROMS (up to 8 letters or digits, e.g. A2600). Upload ROMs into it next.')||'').trim().toUpperCase();
+    if(!/^[A-Z0-9_]{1,8}$/.test(nm)){riFolders(false);return}
+    const d='0:/ROMS/'+nm;
+    localStorage.setItem('riFolder',d);sel.value='';riClose();riFolders(false);
+    riStat(d+' is new: upload ROMs into it.');
+    return;
+  }
+  localStorage.setItem('riFolder',sel.value);
+  riOpen();
+}
+async function riOpen(){
+  ri.dir=$('rifolder').value.trim();go.i=-1;riClose();
+  if(!ri.dir||ri.dir==='+new')return;
+  busy('Reading '+ri.dir+'…');
+  try{
+    const ls=await riJson('/api/card?path='+encodeURIComponent(ri.dir));
+    if(!cores.length)await refresh();
+    /* The system: every database a core that opens one of these files
+       names. One: that one. Several (a shared extension like .bin, or a
+       mixed folder): the page asks (System), and only the files that
+       system's cores open are listed. Never guessed. */
+    const claimed=ls.entries.filter(e=>!e.dir&&riClaims(e.name).length).map(e=>e.name);
+    const systems=[...new Set(claimed.flatMap(f=>riClaims(f).map(c=>c.db).filter(Boolean)))].sort();
+    const sel=$('risys'),pick=sel.value;
+    sel.innerHTML='<option value="">choose…</option>'+systems.map(d=>'<option'+(d===pick?' selected':'')+'>'+esc(d)+'</option>').join('');
+    $('risyslabel').style.display=systems.length>1?'':'none';
+    riSysSet(systems.length===1?systems[0]:systems.includes(pick)?pick:'');
+    const files=riSys?claimed.filter(f=>riClaims(f).some(c=>c.db===riSys)):systems.length>1?[]:claimed;
+    const others=claimed.length-files.length;
+    let idx={};ri.extra=[];
+    const r=await fetch(riCard(riInfo('INDEX.TXT')));
+    if((r.headers.get('content-type')||'').includes('octet')){
+      for(const line of (await r.text()).split(/\r?\n/)){
+        if(!line||line[0]==='#')continue;
+        const v=line.split('\t'),o={};riFields.forEach((k,i)=>o[k]=v[i]||'');
+        if(o.file)idx[o.file.toUpperCase()]=o;
+      }
+    }
+    ri.rows=files.map(f=>{const o=idx[f.toUpperCase()]||{file:f,crc:'',name:'',year:'',publisher:'',developer:'',genre:'',players:'',art:'0',match:''};delete idx[f.toUpperCase()];o.file=f;return o});
+    ri.extra=Object.values(idx); /* entries for files not in the folder: kept */
+    ri.rows.sort((a,b)=>(a.name||a.file).localeCompare(b.name||b.file));
+    riRender();
+    const done=ri.rows.filter(x=>x.name).length;
+    riStat(systems.length>1&&!riSys?'These files belong to more than one system ('+systems.join(', ')+'): choose one under System.':
+      ri.rows.length+' ROMs, '+done+' with info'+(ri.rows.length-done?', '+(ri.rows.length-done)+' to fill':'')+
+      (riSys?' · '+riSys:ri.rows.length?' · no ROM-info system set on their core (Cores, Types)':' · no stored core opens these files')+
+      (others?' · '+others+' file(s) of another system not shown':''));
+  }catch(e){riStat('Could not read the folder: '+e.message,'bad')}
+  busy();
+  riThumbs(ri.dir);
+}
+/* ---- ROM upload: into the folder above (must be under ROMS). The card has
+   8.3 names only, so each file gets one: letters, digits and _ - ~ kept,
+   8 + 3 characters. A file already there under that name is the same ROM
+   only if its size and CRC-32 match (then it is skipped); any other file
+   whose name collides gets NAME~N. Nothing on the card is ever replaced. ---- */
+function riShort(name){
+  const m=name.match(/^(.*?)(?:\.([^.]*))?$/);
+  const clean=t=>(t||'').toUpperCase().replace(/[^A-Z0-9_~-]+/g,'_').replace(/_+/g,'_').replace(/^_|_$/g,'');
+  return {base:(clean(m[1]).slice(0,8).replace(/_+$/,'')||'ROM'),ext:clean(m[2]).slice(0,3)};
+}
+async function riUpload(){
+  const files=[...$('riup').files];$('riup').value='';
+  if(!files.length)return;
+  const dir=$('rifolder').value.trim().replace(/\/$/,'');
+  if(!/^[01]:\/ROMS\/[^\/]{1,8}$/i.test(dir)){riStat('Uploads go into a folder under ROMS, e.g. 0:/ROMS/A2600: choose Folder first (or New folder).','bad');return}
+  let have={}; /* NAME -> {size, crc (filled in when needed; null if it could not be read)} */
+  try{const ls=await riJson('/api/card?path='+encodeURIComponent(dir));ls.entries.forEach(e=>{if(!e.dir)have[e.name.toUpperCase()]={size:e.size}})}
+  catch(e){/* a new folder: the S3 makes it */}
+  const same=async(name,f,crc)=>{
+    const h=have[name];if(h.size!==f.size)return false;
+    if(h.crc===undefined){try{h.crc=parseInt((await riJson('/api/card/crc?path='+encodeURIComponent(dir+'/'+name))).crc,16)>>>0}catch(e){h.crc=null}}
+    return h.crc===crc;
+  };
+  let up=0,skip=[],fail=[];
+  for(let i=0;i<files.length;i++){
+    const f=files[i],{base,ext}=riShort(f.name);
+    const crc=crc32(new Uint8Array(await f.arrayBuffer()));
+    let name=base+(ext?'.'+ext:''),n=1,dup=false;
+    while(name in have){
+      if(await same(name,f,crc)){dup=true;break}
+      const t='~'+n++;name=base.slice(0,8-t.length)+t+(ext?'.'+ext:'');
+    }
+    if(dup){skip.push(f.name+' ('+name+')');continue}
+    riStat('Uploading '+(i+1)+' of '+files.length+': '+f.name+(name!==f.name.toUpperCase()?' as '+name:'')+'…');
+    try{await riJson('/api/card/file?rom=1&path='+encodeURIComponent(dir+'/'+name),{method:'POST',body:f});have[name]={size:f.size,crc};up++}
+    catch(e){fail.push(f.name+': '+e.message)}
+  }
+  await riFolders(false);await riOpen();
+  riStat('Uploaded '+up+' of '+files.length+(skip.length?' · already there: '+skip.join(', '):'')+(fail.length?' · failed: '+fail.join('; '):''),fail.length?'bad':'');
+}
+/* the small PNGs next to the art, one at a time (they are a few KB each) */
+async function riThumbs(dir){
+  for(const x of ri.rows){
+    if(ri.dir!==dir)return;
+    if(x.art!=='1'||x.thumb)continue;
+    try{
+      const r=await fetch(riCard(riInfo(riThmName(x.file))));
+      if(!(r.headers.get('content-type')||'').includes('octet'))continue;
+      x.thumb=URL.createObjectURL(new Blob([await r.arrayBuffer()],{type:'image/png'}));riRender();
+    }catch(e){}
+  }
+}
+/* the editor sits in a row right under the game it edits */
+function riRender(){
+  const ed=$('ried');$('riedhome').appendChild(ed); /* out of the table before it is redrawn */
+  $('rirows').innerHTML=ri.rows.map((x,i)=>'<tr><td style="width:36px">'+(x.thumb?'<img class="thumb" src="'+x.thumb+'">':x.art==='1'?'<span class="tag run">art</span>':'')+'</td>'+
+    '<td><span class="name">'+esc(x.name||x.file)+'</span>'+(x.name?'<div class="file">'+esc(x.file)+'</div>':'')+'</td>'+
+    '<td class="num hide-sm">'+esc(x.year)+'</td><td class="num hide-sm">'+esc(x.publisher)+'</td><td class="num hide-sm">'+esc(x.genre)+'</td>'+
+    '<td class="actions"><button onclick="riEdit('+i+')">'+(i===riCur?'Editing':'Edit')+'</button>'+
+    '<button title="This game\'s own settings in its core (e.g. cartridge type), for a game that is detected wrongly" onclick="goOpen('+i+')">'+(i===go.i?'Options ▾':'Options')+'</button></td></tr>').join('');
+  if(riCur>=0&&riCur<ri.rows.length){
+    const tr=document.createElement('tr'),td=document.createElement('td');
+    tr.className='edrow';td.colSpan=6;td.appendChild(ed);tr.appendChild(td);
+    $('rirows').children[riCur].after(tr);
+  }
+  if(go.i>=0&&go.i<ri.rows.length){
+    const tr=document.createElement('tr'),td=document.createElement('td');
+    tr.className='edrow';td.colSpan=6;td.innerHTML=goHtml();tr.appendChild(td);
+    $('rirows').children[go.i].after(tr);
+  }
+}
+/* ---- per-game options (/api/gameopt): one ROM, each core that opens it ---- */
+let go={i:-1,rom:'',cores:null,msg:''};
+async function goOpen(i){
+  if(go.i===i){go.i=-1;riRender();return}
+  go={i,rom:ri.dir.replace(/\/$/,'')+'/'+ri.rows[i].file,cores:null,msg:'reading…'};riRender();
+  try{go.cores=(await riJson('/api/gameopt?rom='+encodeURIComponent(go.rom))).cores;go.msg=''}
+  catch(e){go.msg=e.message}
+  riRender();
+}
+function goHtml(){
+  if(!go.cores)return '<div class="sub">'+esc(go.msg)+'</div>';
+  if(!go.cores.length)return '<div class="sub">No stored core opens this file.</div>';
+  return go.cores.map((c,ci)=>{
+    const head='<div class="name" style="margin:4px 0">Core '+c.id+': '+esc(c.name)+'</div>';
+    if(!c.known)return head+'<div class="sub">Start a game in this core once: its options are learned then.</div>';
+    if(!c.options.length)return head+'<div class="sub">This core has no per-game options.</div>';
+    return head+'<div class="row">'+c.options.map((o,oi)=>'<label>'+esc(o.label)+' <select onchange="goSet('+ci+','+oi+',this.value)">'+
+      o.values.map((v,vi)=>'<option value="'+vi+'"'+(vi===o.cur?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>').join('')+
+      '<button onclick="goReset('+ci+')">Reset to Auto</button></div>'+
+      (c.read?'':'<div class="sub bad">The saved values could not be read: showing Auto.</div>');
+  }).join('')+'<div class="sub" style="margin-top:6px">For this game only, used from its next start. Auto is right for most games: change these only for one that is detected wrongly.'+(go.msg?' · '+esc(go.msg):'')+'</div>';
+}
+async function goSave(ci){
+  const c=go.cores[ci],body=c.options.filter(o=>o.cur>0).map(o=>o.label+'='+o.values[o.cur]).join('\n');
+  try{const j=await riJson('/api/gameopt?rom='+encodeURIComponent(go.rom)+'&core='+c.id,{method:'POST',body});go.msg=j.msg;log(go.rom+': '+j.msg,'ok')}
+  catch(e){go.msg='not saved: '+e.message;log(go.rom+': '+go.msg,'bad');try{go.cores=(await riJson('/api/gameopt?rom='+encodeURIComponent(go.rom))).cores}catch(e2){}}
+  riRender();
+}
+function goSet(ci,oi,v){go.cores[ci].options[oi].cur=+v;goSave(ci)}
+function goReset(ci){go.cores[ci].options.forEach(o=>o.cur=0);goSave(ci)}
+function riClean(s){return String(s||'').replace(/[\t\r\n]+/g,' ').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\x20-\x7e]/g,'').trim()}
+async function riWriteIndex(){
+  const lines=['# tangLoader ROM info 1\t'+riFields.join('\t')];
+  for(const x of [...ri.rows,...ri.extra])lines.push(riFields.map(k=>riClean(x[k])).join('\t'));
+  await riJson(riCard(riInfo('INDEX.TXT')),{method:'POST',body:lines.join('\n')+'\n',headers:{'Content-Type':'application/octet-stream'}});
+}
+
+/* databases: No-Intro checksums -> title, libretro metadata by title */
+async function riLoadDb(){
+  if(riDb)return riDb;
+  riNeedSys();
+  if(riMame())return riDb=await riLoadMame(riMame().list);
+  busy('Fetching the No-Intro and libretro databases (about 5 MB)…');
+  const get=p=>fetch(LR+p+'/'+LRDB()).then(r=>{if(!r.ok)throw new Error(p+': HTTP '+r.status);return r.text()});
+  const [ni,pub,dev,yr,gen,usr]=await Promise.all(['metadat/no-intro','metadat/publisher','metadat/developer','metadat/releaseyear','metadat/genre','metadat/maxusers'].map(get));
+  const db={crc:{},titles:[],meta:{},base:{}};let cur='';const seen=new Set();
+  for(const l of ni.split('\n')){
+    let m=l.match(/^\s*name "(.*)"\s*$/);if(m){cur=m[1];if(!seen.has(cur)){seen.add(cur);db.titles.push(cur)}continue}
+    m=l.match(/crc ([0-9A-Fa-f]{8})/);if(m&&cur&&/^\s*rom \(/.test(l))db.crc[m[1].toUpperCase()]=cur;
+  }
+  const meta=(txt,key,re)=>{let c='';for(const l of txt.split('\n')){let m=l.match(/^\s*comment "(.*)"/);if(m){c=m[1];continue}m=l.match(re);if(m&&c){(db.meta[c]=db.meta[c]||{})[key]=m[1]}}};
+  meta(pub,'publisher',/^\s*publisher "(.*)"/);meta(dev,'developer',/^\s*developer "(.*)"/);
+  meta(yr,'year',/^\s*releaseyear "(.*)"/);meta(gen,'genre',/^\s*genre "(.*)"/);meta(usr,'players',/^\s*users (\d+)/);
+  for(const c of Object.keys(db.meta)){const b=riTitle(c).toLowerCase();(db.base[b]=db.base[b]||[]).push(c)}
+  for(const b in db.base)db.base[b].sort((p,q)=>(/\(USA/.test(q)-/\(USA/.test(p))||p.length-q.length);
+  log('databases: '+Object.keys(db.crc).length+' checksums, '+db.titles.length+' titles','ok');
+  return riDb=db;
+}
+/* a MAME software list -> the same shape: crc -> description, details by description */
+async function riLoadMame(list){
+  busy('Fetching MAME\'s '+list+' list…');
+  const r=await fetch('https://raw.githubusercontent.com/mamedev/mame/master/hash/'+list+'.xml');
+  if(!r.ok)throw new Error(list+': HTTP '+r.status);
+  const xml=new DOMParser().parseFromString(await r.text(),'application/xml');
+  const db={crc:{},titles:[],meta:{},base:{}};
+  for(const sw of xml.querySelectorAll('software')){
+    const t=riClean(sw.querySelector('description')?.textContent);if(!t)continue;
+    const roms=[...sw.querySelectorAll('rom[crc]')];
+    if(roms.length!==1)continue; /* a file's CRC can only match a single-ROM cart */
+    db.crc[roms[0].getAttribute('crc').toUpperCase()]=t;
+    if(!db.titles.includes(t))db.titles.push(t);
+    const info=k=>sw.querySelector('info[name="'+k+'"]')?.getAttribute('value')||'';
+    db.meta[t]={year:(sw.querySelector('year')?.textContent||'').replace(/\?/g,''),publisher:riClean(sw.querySelector('publisher')?.textContent),developer:info('developer')};
+  }
+  log('MAME '+list+': '+Object.keys(db.crc).length+' checksums','ok');
+  return db;
+}
+/* "Legend of Zelda, The (USA) (Rev 1)" -> "The Legend of Zelda" */
+function riTitle(n){
+  let s=n.replace(/\s*[\(\[][^\)\]]*[\)\]]/g,'').trim();
+  s=s.replace(/^(.*?), (The|A|An)( - .*)?$/,(m,a,b,c)=>b+' '+a+(c||''));
+  return riClean(s);
+}
+/* a title's details; fields it lacks come from the same game's other entries (USA first) */
+function riMeta(t){
+  const m={...(riDb.meta[t]||{})};
+  for(const c of riDb.base[riTitle(t).toLowerCase()]||[])for(const k of ['year','publisher','developer','genre','players'])if(!m[k]&&riDb.meta[c][k])m[k]=riDb.meta[c][k];
+  if(m.developer)m.developer=m.developer.replace(/R&D\?/g,'R&D');
+  return m;
+}
+function riApplyTitle(x,t,keep){
+  const m=riMeta(t),f={year:m.year||'',publisher:m.publisher||'',developer:m.developer||'',genre:m.genre||'',players:m.players||''};
+  x.match=t;
+  if(!keep||!x.name)x.name=riTitle(t);
+  for(const k in f)if(!keep||!x[k])x[k]=f[k];
+  x.developer=String(x.developer||'').replace(/R&D\?/g,'R&D');
+}
+/* box art: the title's own image, then without its extra tags, then plain (USA) */
+/* libretro's box-art file names (once per page load: two GitHub API calls),
+   lower case -> the real name, so a title matches whatever the capitals */
+let riArtNames=null;
+async function riArtList(){
+  if(riArtNames)return riArtNames;
+  try{
+    riNeedSys();
+    const api='https://api.github.com/repos/'+riRepo()+'/git/trees/';
+    const top=await fetch(api+'master').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
+    const sub=top.tree.find(x=>x.path==='Named_Boxarts');
+    const t=await fetch(api+sub.sha).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
+    const m=new Map();
+    for(const x of t.tree)if(/\.png$/i.test(x.path)){
+      const n=x.path.slice(0,-4);
+      if(riMame()){const k=riArtKey(n.replace(/\s*\([^)]*\)\s*$/,''));if(!m.has(k))m.set(k,n)} /* "Downland v1.1 (1984)" */
+      else m.set(n.toLowerCase(),n);
+    }
+    log('box art list: '+m.size+' names','ok');
+    return riArtNames=m;
+  }catch(e){log('box art list not available ('+e.message+'): exact names only','bad');return riArtNames=new Map()}
+}
+/* box art: the title's own image, then without its extra tags, then plain (USA) */
+async function riFetchArt(t){
+  const base=t.replace(/\s*\(.*$/,''),groups=t.match(/\([^)]*\)/g)||[],tries=[];
+  if(riMame()){
+    /* that set's own names and years: by title only, its version kept first
+       ("Downland (v1.1)" -> "Downland v1.1 (1984)"), ignoring case and punctuation */
+    const names=await riArtList();
+    for(const k of [riArtKey(t.replace(/[()]/g,'')),riArtKey(base)]){
+      const real=names.get(k);if(!real)continue;
+      const r=await fetch(LRART()+encodeURIComponent(real)+'.png');
+      if(r.ok)return await r.blob();
+    }
+    return null;
+  }else{
+    for(let k=groups.length;k>=1;k--)tries.push(base+' '+groups.slice(0,k).join(' '));
+    tries.push(base+' (USA)',base+' (USA, Europe)',base+' (World)');
+  }
+  const names=await riArtList();
+  for(const n0 of [...new Set(tries)]){
+    const n=n0.replace(/[&*\/:`<>?\\|"]/g,'_'),real=names.get(n.toLowerCase());
+    if(names.size&&!real)continue; /* not in the list: no need to ask */
+    const r=await fetch(LRART()+encodeURIComponent(real||n)+'.png');
+    if(r.ok)return await r.blob();
+  }
+  return null;
+}
+
+function riArtKey(n){return n.toLowerCase().replace(/[^a-z0-9]/g,'')}
+/* image -> 64 colours, at most ART_W x ART_H (shown at 2x on the TV) */
+async function riMakeArt(blob){
+  const bmp=await createImageBitmap(blob);
+  const sc=Math.min(ART_W/bmp.width,ART_H/bmp.height),w=Math.max(1,Math.min(ART_W,Math.round(bmp.width*sc))),h=Math.max(1,Math.min(ART_H,Math.round(bmp.height*sc)));
+  let src=bmp,sw=bmp.width,sh=bmp.height;
+  while(sw>w*2&&sh>h*2){ /* halve in steps: smoother than one big jump */
+    const c=new OffscreenCanvas(Math.ceil(sw/2),Math.ceil(sh/2)),x=c.getContext('2d');
+    x.imageSmoothingQuality='high';x.drawImage(src,0,0,c.width,c.height);src=c;sw=c.width;sh=c.height;
+  }
+  const c=new OffscreenCanvas(w,h),x=c.getContext('2d');
+  x.fillStyle='#000';x.fillRect(0,0,w,h);x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);
+  const px=x.getImageData(0,0,w,h).data,n=w*h;
+  /* median cut */
+  let boxes=[Array.from({length:n},(_,i)=>i)];
+  const ch=(i,k)=>px[i*4+k];
+  while(boxes.length<64){
+    let bi=-1,best=0,bk=0;
+    boxes.forEach((b,j)=>{if(b.length<2)return;for(let k=0;k<3;k++){let lo=255,hi=0;for(const i of b){const v=ch(i,k);if(v<lo)lo=v;if(v>hi)hi=v}const sc=(hi-lo)*Math.sqrt(b.length);if(sc>best){best=sc;bi=j;bk=k}}});
+    if(bi<0)break;
+    const b=boxes[bi].sort((p,q)=>ch(p,bk)-ch(q,bk)),mid=b.length>>1;
+    boxes.splice(bi,1,b.slice(0,mid),b.slice(mid));
+  }
+  let pal=boxes.map(b=>{const s=[0,0,0];for(const i of b)for(let k=0;k<3;k++)s[k]+=ch(i,k);return s.map(v=>Math.round(v/b.length))});
+  while(pal.length<64)pal.push([0,0,0]);
+  const idx=new Uint8Array(n);
+  for(let it=0;it<4;it++){ /* k-means polish */
+    const sum=pal.map(()=>[0,0,0,0]);
+    for(let i=0;i<n;i++){let bd=1e9,bj=0;const r=px[i*4],g=px[i*4+1],b=px[i*4+2];
+      for(let j=0;j<64;j++){const p=pal[j],d=(r-p[0])**2*2+(g-p[1])**2*4+(b-p[2])**2*3;if(d<bd){bd=d;bj=j}}
+      idx[i]=bj;const s=sum[bj];s[0]+=r;s[1]+=g;s[2]+=b;s[3]++}
+    if(it<3)pal=pal.map((p,j)=>sum[j][3]?sum[j].slice(0,3).map(v=>Math.round(v/sum[j][3])):p);
+  }
+  const file=new Uint8Array(512+Math.ceil(h*ART_STRIDE/512)*512),dv=new DataView(file.buffer);
+  file.set([84,76,65,82,84,0,2,0]);dv.setUint16(8,w,true);dv.setUint16(10,h,true);
+  pal.forEach((p,j)=>file.set(p,256+j*4));
+  for(let y=0;y<h;y++)file.set(idx.subarray(y*w,y*w+w),512+y*ART_STRIDE);
+  return file;
+}
+/* an .ART file (version 2) drawn as the TV shows it, into a canvas; returns the full-size canvas */
+function riDraw(file,cv){
+  const dv=new DataView(file.buffer,file.byteOffset),w=dv.getUint16(8,true),h=dv.getUint16(10,true);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),im=x.createImageData(w,h);
+  if(file[6]===2)for(let y=0;y<h;y++)for(let i=0;i<w;i++){const j=file[512+y*ART_STRIDE+i],o=(y*w+i)*4;im.data.set([file[256+j*4],file[257+j*4],file[258+j*4],255],o)}
+  x.putImageData(im,0,0);
+  if(cv){const g=cv.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);g.imageSmoothingEnabled=false;g.drawImage(c,(cv.width-w)>>1,0)}
+  return c;
+}
+/* the art, then its thumbnail (a small PNG for this page's list) */
+async function riPutArt(x,file){
+  const post=(name,body)=>riJson(riCard(riInfo(name)),{method:'POST',body,headers:{'Content-Type':'application/octet-stream'}});
+  await post(riArtName(x.file),file);
+  x.art='1';
+  const full=riDraw(file),t=document.createElement('canvas');t.width=58;t.height=80;
+  const g=t.getContext('2d'),sc=Math.min(58/full.width,80/full.height);g.imageSmoothingQuality='high';
+  g.drawImage(full,(58-full.width*sc)/2,(80-full.height*sc)/2,full.width*sc,full.height*sc);
+  const png=await new Promise(r=>t.toBlob(r,'image/png'));
+  x.thumb=URL.createObjectURL(png);
+  await post(riThmName(x.file),png);
+}
+
+async function riFill(x,label,keep){
+  await riLoadDb();
+  if(!x.crc){
+    busy(label+'reading the checksum from the card…');
+    const j=await riJson('/api/card/crc?path='+encodeURIComponent(ri.dir.replace(/\/$/,'')+'/'+x.file));
+    x.crc=riDb.crc[j.crc_nohdr]?j.crc_nohdr:riDb.crc[j.crc]?j.crc:j.crc_nohdr;
+  }
+  const t=riDb.crc[x.crc];
+  if(!t){log(x.file+': checksum '+x.crc+' not in '+riSrc()+' (a hack or a bad dump?): set its title by hand','bad');return false}
+  riApplyTitle(x,t,keep);
+  busy(label+'box art…');
+  let art=await riFetchArt(t),file=null;
+  /* an image the browser cannot decode (seen once per library run on Atari "Combat") skips this
+     game's art instead of stopping the whole run; its type and size are logged for diagnosis */
+  if(art)try{file=await riMakeArt(art)}catch(e){log(x.file+': box art for "'+t+'" could not be used ('+e.message+'; '+(art.type||'no type')+', '+art.size+' bytes): skipped, add it by hand','bad')}
+  if(file)await riPutArt(x,file);else{x.art='0';if(!art)log(x.file+': no box art for "'+t+'"','bad')}
+  log(x.file+' = '+t+(file?' (with box art)':''),'ok');
+  return true;
+}
+async function riAutoAll(){
+  riClose();
+  if(!ri.rows.length)await riOpen();
+  const todo=ri.rows.filter(x=>!x.name);
+  if(!todo.length){riStat('Every ROM here has info. Edit one to change it.');return}
+  riStop=false;$('busystop').style.display='block';$('busystop').textContent='Stop';
+  let n=0,good=0;
+  try{
+    for(const x of todo){
+      if(riStop)break;
+      n++;
+      if(await riFill(x,n+' of '+todo.length+': '+x.file+': '))good++;
+      busy(n+' of '+todo.length+': saving…');await riWriteIndex();
+      riRender();
+    }
+    riStat(good+' of '+n+' filled'+(riStop?' (stopped)':'')+'. The menu shows them now.','ok');
+  }catch(e){riStat('Auto-fill stopped: '+e.message,'bad');log('auto-fill: '+e.message,'bad')}
+  $('busystop').style.display='none';busy();
+  ri.rows.sort((a,b)=>(a.name||a.file).localeCompare(b.name||b.file));riRender();
+}
+
+/* every matched ROM: art again (the current format), empty details filled; names and edits kept */
+async function riRefreshAll(){
+  riClose();
+  if(!ri.rows.length)await riOpen();
+  const todo=ri.rows.filter(x=>x.match||x.crc);
+  if(!todo.length){riStat('Nothing matched yet: Auto-fill first.');return}
+  riStop=false;$('busystop').style.display='block';$('busystop').textContent='Stop';
+  let n=0,good=0;
+  try{
+    await riLoadDb();
+    for(const x of todo){
+      if(riStop)break;
+      n++;const label=n+' of '+todo.length+': '+(x.name||x.file)+': ';
+      const t=x.match&&riDb.titles.includes(x.match)?x.match:riDb.crc[x.crc];
+      if(!t){log(x.file+': no title to refresh from','bad');continue}
+      riApplyTitle(x,t,true);
+      busy(label+'box art…');
+      const art=await riFetchArt(t);
+      if(art){await riPutArt(x,await riMakeArt(art));good++}else log(x.file+': no box art for "'+t+'"','bad');
+      busy(label+'saving…');await riWriteIndex();riRender();
+    }
+    riStat('Refreshed '+good+' of '+n+(riStop?' (stopped)':'')+'.','ok');
+  }catch(e){riStat('Refresh stopped: '+e.message,'bad');log('refresh: '+e.message,'bad')}
+  $('busystop').style.display='none';busy();riRender();
+}
+
+/* editor */
+async function riEdit(i){
+  riCur=i;riPend=null;const x=ri.rows[i];
+  riRender();
+  $('ried').style.display='block';$('rifile').textContent=x.file+(x.crc?'  ·  crc '+x.crc:'');
+  [['riname','name'],['riyear','year'],['ripub','publisher'],['ridev','developer'],['rigenre','genre'],['riplayers','players']].forEach(([id,k])=>$(id).value=x[k]||'');
+  $('rifind').value='';$('rimatch').textContent=x.match?riSrc()+': '+x.match:'';
+  const cv=$('riart'),g=cv.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);
+  $('ried').scrollIntoView({behavior:'smooth',block:'nearest'});
+  if(x.art==='1'){
+    try{const r=await fetch(riCard(riInfo(riArtName(x.file))));if((r.headers.get('content-type')||'').includes('octet'))riDraw(new Uint8Array(await r.arrayBuffer()),cv)}catch(e){}
+  }
+}
+function riClose(){$('ried').style.display='none';riCur=-1;riPend=null;riRender()}
+function riForm(x){[['riname','name'],['riyear','year'],['ripub','publisher'],['ridev','developer'],['rigenre','genre'],['riplayers','players']].forEach(([id,k])=>x[k]=riClean($(id).value))}
+async function riFind(){
+  const q=$('rifind').value.trim().toLowerCase();if(q.length<3)return;
+  try{await riLoadDb()}catch(e){log('databases: '+e.message,'bad');busy();return}busy();
+  const hits=riDb.titles.filter(t=>t.toLowerCase().includes(q)).sort((a,b)=>(/\(USA/.test(b)-/\(USA/.test(a))||a.length-b.length).slice(0,40);
+  $('rilist').innerHTML=hits.map(t=>'<option value="'+esc(t)+'">').join('');
+}
+async function riUseTitle(){
+  const t=$('rifind').value.trim();if(riCur<0)return;
+  try{await riLoadDb()}catch(e){log(e.message,'bad');busy();return}
+  if(!riDb.titles.includes(t)){busy();log('pick a title from the list','bad');return}
+  const x={...ri.rows[riCur]};riApplyTitle(x,t,false);
+  [['riname','name'],['riyear','year'],['ripub','publisher'],['ridev','developer'],['rigenre','genre'],['riplayers','players']].forEach(([id,k])=>$(id).value=x[k]||'');
+  $('rimatch').textContent=riSrc()+': '+t;ri.rows[riCur].match=t;
+  busy('Fetching box art…');
+  try{const a=await riFetchArt(t);if(a){riPend=await riMakeArt(a);riDraw(riPend,$('riart'))}else log('no box art for "'+t+'"','bad')}catch(e){log('box art: '+e.message,'bad')}
+  busy();
+}
+async function riImage(){
+  const f=$('riimg').files[0];if(!f)return;
+  busy('Converting the image…');
+  try{riPend=await riMakeArt(f);riDraw(riPend,$('riart'))}catch(e){log('image: '+e.message,'bad')}
+  busy();$('riimg').value='';
+}
+function riNoArt(){riPend='none';const cv=$('riart'),g=cv.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height)}
+async function riSave(){
+  if(riCur<0)return;const x=ri.rows[riCur];riForm(x);
+  busy('Saving '+x.file+'…');
+  try{
+    if(riPend==='none'){x.art='0';x.thumb=''}
+    else if(riPend)await riPutArt(x,riPend);
+    await riWriteIndex();log('saved '+x.file+(x.name?' ('+x.name+')':''),'ok');riPend=null;riRender();
+  }catch(e){log('save: '+e.message,'bad')}
+  busy();
+}
+async function riAutoOne(){
+  if(riCur<0)return;const x=ri.rows[riCur];
+  try{if(await riFill(x,x.file+': ')){busy('Saving…');await riWriteIndex();riRender();riEdit(riCur)}}
+  catch(e){log('auto-fill: '+e.message,'bad')}
+  busy();
+}
+refresh();statesGet();fwInfo();pageReady=true;
+if($('tab-library').getAttribute('aria-selected')==='true')ensureFolderList();
+setInterval(()=>{if($('busy').style.display!=='flex')refresh()},15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+WEB ACCESS AND SCRIPT COMPATIBILITY
+
+The S3 web manager is for a trusted local network. It has no user login or
+TLS. Do not expose it through router port forwarding. A local program with
+network access can still operate the device; the header below is not a
+password or authentication token.
+
+Use http://tangloader.local/ or http://<current-board-IPv4>/ (port 80).
+Arbitrary DNS aliases and reverse-proxy Host names are rejected to reduce
+DNS-rebinding exposure. Host checking follows the station's current IPv4.
+A future setup AP must explicitly add its own interface address to this
+policy; it must not remove the Host check to make provisioning work.
+
+POST and DELETE requests must include:
+    X-TangLoader: 1
+The bundled page (including appearance editing) and tools/fs2core.py add it.
+For curl, add -H 'X-TangLoader: 1'. Old cached pages and older scripts will
+receive 403; refresh the page/update the script. No CORS allowlist or OPTIONS
+preflight permission is enabled. Explicit foreign/null Origin values and
+Sec-Fetch-Site: cross-site requests are rejected before handlers execute.
+The index cannot be embedded in a frame (X-Frame-Options: DENY).
+
+This guards ordinary cross-site browser requests and rejects requests using
+an arbitrary rebound hostname. It does not prevent local clients, browser
+extensions, same-origin script injection, compromised routers or a network
+attacker from sending commands. It is not a complete network security audit.
+
+GET routes do not expose core load/delete/flash, volume/settings writes or
+card file writes. Some GETs perform device reads, mount/read the card, probe
+hardware, refresh caches or discover data, and can consume time. The Host,
+Origin and Fetch-Site checks also apply to GET. Debug-register reads remain
+restricted to the existing 0xC00-0xCFF range to avoid destructive registers.
+
+The server wraps every registered route. Rejected requests close their
+connection so an unread upload body is not reused as another request.

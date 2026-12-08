@@ -1,0 +1,57 @@
+SN76489 — distribution notice and provenance review, 2026-12-06
+
+Arnim Laeuger SN76489AN implementation, used for DOSPGA Tandy audio.
+All six rtl/sn76489/*.vhd files are byte-identical to the public Next186
+import commit 22737c93f9d86ed76d3ff2d9e57a71403559e92d (2022-03-24).
+Their Git blob IDs were checked against the GitHub commit response, and
+SHA-256 identities are recorded in tangLoader's release/audit directory.
+Source:
+https://github.com/gyurco/Next186/commit/22737c93f9d86ed76d3ff2d9e57a71403559e92d
+
+Release treatment: retain these files using their explicit source and
+synthesized-form permission reproduced below. Preserve their headers,
+README and COPYING as received; do not silently replace upstream notices.
+The directory also includes a GPL version 2 text, and README points to it.
+We cannot infer the author's intent about that packaging discrepancy or
+claim an intentional dual license. The file-specific grant is affirmative
+permission evidence, rather than an assumption based on common usage.
+No functional replacement or user legal-interpretation decision is needed
+for the proposed release treatment. This is a documented engineering
+licensing assessment, not an assurance against a third-party claim.
+
+Pac-Man's copy has the same six explicit file grants; it remains in its
+build inputs even though the SN76489 instance is inactive for Pac-Man.
+Preserve those notices too. Changes to remove it would need build validation
+and are not required by this assessment.
+
+Redistribution notice (verbatim from the source header):
+
+Copyright (c) 2005, 2006, Arnim Laeuger (arnim.laeuger@gmx.net)
+
+All rights reserved
+
+Redistribution and use in source and synthezised forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+Redistributions in synthesized form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+Neither the name of the author nor the names of other contributors may
+be used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.

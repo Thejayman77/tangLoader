@@ -1,0 +1,85 @@
+S3 firmware dependency notices — recorded candidate scope
+
+The tested build uses ESP-IDF 6.0.2, espressif/mdns 1.15.1 and
+joltwallet/littlefs 1.23.1 (dependencies.lock). The latter includes both
+Brian Pugh's MIT wrapper and littlefs's separate BSD notice. Retaining
+only the wrapper license would omit the filesystem's notice.
+
+The dependencies/ directory preserves exact license/notice files from the
+installed dependency versions. MANIFEST.json records origins and hashes.
+It records the scope and remaining publication checks. It is not a
+declaration that every SDK file uses the root license.
+
+The existing application link map includes the Espressif Wi-Fi/PHY binary
+libraries, mbedTLS/TF-PSA-Crypto, FreeRTOS, lwIP, FatFs, HTTP parser, console
+helpers, littlefs, and toolchain runtime code. Applicable texts collected
+here include the GCC runtime exception, picolibc/newlib notices and the
+separate Wi-Fi/PHY license files. Compiler tools themselves are not bundled.
+
+Wi-Fi, PHY and coexistence prebuilt-library notice review is complete for
+the pinned SDK: the vendor-provided library-directory grants are Apache-2.0
+and their exact texts/hashes are preserved here. Keep these with the shipped
+firmware. Final packaging must still use the audited dependency versions;
+this item is not an outstanding request for different licensing evidence.
+
+The final candidate application, bootloader and stub maps were checked
+against the reviewed inventories. Configured components are not automatically
+linked components. Recheck this scope if the firmware or SDK changes.
+
+Additional notices collected 2026-12-06
+TLSF's BSD-3-Clause notice, ESP-IDF's TLSF attribution, Linaro's UBSan
+notice, Cadence Xtensa header/vector notices, and individual linked lwIP
+source notices are now included. The lwIP package COPYING file alone does
+not include every source file's authors. Source-comment excerpts preserve
+the upstream wording with line endings normalized to LF; the manifest also
+records the full source file's hash where an excerpt was taken.
+The earlier generic TLSF/Xtensa outstanding entries are superseded by these
+collected texts and the pinned prebuilt-library grants.
+
+BL616 JTAG-release stub
+The local SDK is Bouffalo SDK 2.3.16, revision recorded in the manifest.
+Its root Apache license and the linked runtime/SDK notices are preserved.
+Do not treat that root license as the license of every linked library. No SDK executable or vendor firmware
+backup is included by this notice collection.
+
+The existing stub ELF/map has no retained allocated contributions from the
+CSI DSP archive despite its whole-archive appearance early in the map.
+It does retain SDK code, two newlib-nano string objects and GCC runtime
+objects. Separate notices for the SDK's MIT printf implementation, Daniel
+Vik's memory-copy implementation and TLSF are included. Newlib's aggregate
+notice is now included for version 3.2.0, identified by the installed toolchain
+header. The GPL-3.0 text and GCC runtime exception are already retained.
+NuttX's project NOTICE attribution accompanies the imported Apache-licensed
+string functions; unrelated NuttX FAT/board notices are not included.
+This is notice coverage, not reproduction of the downstream compiler itself.
+
+The fresh candidate application, bootloader and BL616 ELF/map inventories
+match the previously reviewed retained-input sets (658, 33 and 65 inputs).
+Exact firmware hashes and SDK/tool identities are recorded in the private
+candidate receipts. Source delivery is described in docs/BUILD-SOURCES.txt: matching project
+archives and managed components accompany exact SDK/submodule source links.
+The distributor must maintain availability. Compiler tools are not part
+of the pack.
+
+Reference guidance
+https://docs.espressif.com/projects/esp-idf/en/latest/esp32/COPYRIGHT.html
+https://www.gnu.org/licenses/gcc-exception-3.1-faq.html
+The copied local versioned notices, rather than changing latest-page text,
+are the evidence used for this collection.
+
+S3 additional permission
+LICENSING.txt grants a GPL version 3 section 7 additional permission for
+JSJ Designs LLC's original S3 firmware code to link with Espressif's
+binary-only ESP-IDF libraries and the ESP32-S3's on-chip ROM code. It
+exempts their implementation source from the firmware's Corresponding
+Source requirement. Firmware source, build scripts, available interface
+headers, vendor notices and all other applicable obligations remain.
+The permission does not relicense third-party code or FPGA cores. Keep
+LICENSING.txt with the source and binary distribution. Future SDK changes
+still need dependency and notice checks; this is not blanket clearance
+for new components or their redistribution terms.
+
+Legacy NES preview palette
+The current S3 uses a BSD-3-Clause calculation from MAME. See
+MAME-NES-PALETTE-BSD.txt and tools/palette/ in its source archive. Gameplay
+video and newer previews carrying their own palettes are unaffected.

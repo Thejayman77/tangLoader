@@ -1,0 +1,33 @@
+V1.0.0 QUALIFICATION RECORD — 2026-12-08
+
+PASSED ON THE REFERENCE UNIT
+Fresh install from the pre-release (r8) pack: S3 erased, BL616 stub slot erased,
+new microSD card built with the DOS card builder. Packaged BL616 stub
+installed and read back exactly; JTAG released on the unit's own power
+(IDCODE 0x81B). Four-file S3 install, Wi-Fi set-up, nine cores uploaded with
+matching CRCs, menu written as the boot default, cold boot to the menu.
+One game on each of the eight cores, with sound, volume, return to the menu
+and saves where supported.
+USB input with two keyboard+mouse receivers and a gamepad: on r8 the pad got
+no poll slot. The r9 firmware gives pads and keyboards a mouse's slot: the pad
+worked with no set-up, the displaced mouse was listed as not in use and came
+back when the pad was unplugged; receiver roles set in the browser; keyboard,
+gamepad and mouse (DOSPGA) worked after a cold boot; the no-controller banner
+appeared and cleared.
+USB recovery with the r9 image: from ota_1 to ota_0; Wi-Fi settings, core list,
+volume and receiver roles kept; cold boot afterwards.
+Card pulled and reinserted while running (twice), and cold boots without and
+with the card.
+Earlier: OTA trial rollback, normal update and power-cycle persistence; fresh
+Atari/CoCo/NES discovery with lists and artwork.
+
+FOUND AND FIXED FOR r9
+Upload is in the Add core tab; BL616 command and configuration path; DOS card
+tools (JWasm, NASM) and exact card size; controller set-up; undecodable box art
+no longer stops ROM-info Auto-fill.
+
+SCOPE
+The unit runs the Nano and S3 from one power source. Existing project testing
+counts. No fixed Galaga/USB repetition quota, extended soak or external-monitor
+check. Galaga's intermittent startup hang is a known issue; its diagnosis is
+deferred between V1 and V2. Known issues: docs/KNOWN-ISSUES.md.

@@ -1,0 +1,481 @@
+{
+  "status": "Notice inventory for the recorded S3 and BL616 candidate dependency scope; preserve with binaries",
+  "idf_commit": "7101770dc6db2667b3c477cc31365dd1acd6db4e",
+  "bouffalo_sdk_commit": "6ebf1d053287e0417bb37e2322dfda9665febf86",
+  "notices": [
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "LICENSE",
+      "notice": "esp-idf-Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/console/argtable3/LICENSE",
+      "notice": "argtable3.txt",
+      "sha256": "a97df648b7db77f9f6f5e1ef5fe44eb6b154ecb8ae26ad39c92ea44201cce45c"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/console/linenoise/LICENSE",
+      "notice": "linenoise.txt",
+      "sha256": "efe1692aa5b869edaa0ac88f95eb0276c1125304ffc636a299db3ebbab47f62b"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/freertos/FreeRTOS-Kernel/LICENSE.md",
+      "notice": "freertos.txt",
+      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/COPYING",
+      "notice": "lwip.txt",
+      "sha256": "ef4aac92e05e87cd1cdc140870ed52206ba03d4a7fe46c1e11d7ffa6c87d252b"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/http_parser/LICENSE.txt",
+      "notice": "http-parser.txt",
+      "sha256": "3aced2d086d3f59cafb6589770c30c1e45a5bdf50c1d4375060b81a615db604c"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/mbedtls/mbedtls/LICENSE",
+      "notice": "mbedtls.txt",
+      "sha256": "9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/mbedtls/mbedtls/tf-psa-crypto/LICENSE",
+      "notice": "tf-psa-crypto.txt",
+      "sha256": "da8c58f05f135a9d15e9ffad4ecf854cfcc1f014c8abfd75ba05f62630ccc118"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/wpa_supplicant/COPYING",
+      "notice": "wpa-supplicant-COPYING.txt",
+      "sha256": "a87ac4e333d0f120408a9d814e40c3672cd27f365af89b4f2f6631f7a9338953"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/wpa_supplicant/README",
+      "notice": "wpa-supplicant-README.txt",
+      "sha256": "17ccbcf4b17a910795292fb4a95f4742d2ecda37d06fcf20d60ffbd70cfbc609"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/esp_wifi/lib/LICENSE",
+      "notice": "esp-wifi.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/esp_phy/lib/LICENSE",
+      "notice": "esp-phy.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/esp_coex/lib/LICENSE",
+      "notice": "esp-coex.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "package": "esp-15.2.0_20251204",
+      "source_path": "gcc/COPYING3",
+      "notice": "gcc-GPL-3.0.txt",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    {
+      "package": "esp-15.2.0_20251204",
+      "source_path": "gcc/COPYING.RUNTIME",
+      "notice": "gcc-runtime-exception.txt",
+      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+    },
+    {
+      "package": "esp-15.2.0_20251204",
+      "source_path": "picolibc/COPYING.picolibc",
+      "notice": "picolibc.txt",
+      "sha256": "1e427387b690483dad761268beb0f09a824ecba6132c4dfee78d1fb21a6e75b5"
+    },
+    {
+      "package": "esp-15.2.0_20251204",
+      "source_path": "picolibc/COPYING.NEWLIB",
+      "notice": "picolibc-newlib.txt",
+      "sha256": "fcfb5ec69b6ab52676dcc4dab7cf4338c8000ef97812dadd35b8592a640a8419"
+    },
+    {
+      "package": "espressif/mdns 1.15.1",
+      "source_path": "LICENSE",
+      "notice": "mdns.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "package": "joltwallet/littlefs 1.23.1",
+      "source_path": "LICENSE",
+      "notice": "littlefs-wrapper.txt",
+      "sha256": "b6bbf3bd17c2b5532bc25a7acf1760faac0b995d6e0ad8bec29435166727d4c5"
+    },
+    {
+      "package": "littlefs within joltwallet/littlefs 1.23.1",
+      "source_path": "src/littlefs/LICENSE.md",
+      "notice": "littlefs.txt",
+      "sha256": "0cb4ff1daf5fdc1359c6a6ee3116092f08fc100c9d58b1b77ab17bfd801f856d"
+    },
+    {
+      "package": "Bouffalo SDK 2.3.16",
+      "source_path": "LICENSE",
+      "notice": "bouffalo-sdk-Apache-2.0.txt",
+      "sha256": "454ec1d833e9da63aaa6f4d3f880c1c0f9ea6b8c77de1e441876f9e2cbf70615"
+    },
+    {
+      "package": "FatFs in ESP-IDF 6.0.2",
+      "source_path": "components/fatfs/src/ff.c (leading notice)",
+      "notice": "fatfs.txt",
+      "sha256": "2bb0c0fbfbda95040387540e08f5f5bd811c9a4fc271a4ded940b69e3d868a45"
+    },
+    {
+      "package": "TLSF 3.1 (Matthew Conte; also ESP-IDF TLSF BSD-3-Clause)",
+      "source_path": "components/mm/tlsf/tlsf.h (leading notice)",
+      "source_sha256": "d67cca9e0bd275095c0d5f2ed108f4b1af179e0c3cef9eb7ffe95e06e4aafffd",
+      "notice": "tlsf.txt",
+      "sha256": "ed6fb03d1f60749069487729e2570f47042b1ec235375e0382f1a97757dc57f1"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/heap/tlsf/tlsf.c (leading notice)",
+      "source_sha256": "ca8f8c1941e0e34a4b127a7d2bd7c77e66ad39d02450111087f32b552b2f3628",
+      "notice": "esp-idf-tlsf-attribution.txt",
+      "sha256": "4e39c615e48a0a7dc684226b3eea21b4109ab5b7a0d00642d4acbfaa1c7047b4"
+    },
+    {
+      "package": "ESP-IDF 6.0.2",
+      "source_path": "components/esp_system/ubsan.c (leading notice)",
+      "source_sha256": "ce1ce999be44a2bdccf00e4ed1ce0f56b541c490e857f822c39c0a8be2c10c18",
+      "notice": "esp-idf-ubsan.txt",
+      "sha256": "2129f5aa2184656f084fbe304baca72ed43dc93bd213a70c6edb570bef683e45"
+    },
+    {
+      "package": "ESP-IDF 6.0.2 Xtensa headers",
+      "source_path": "components/xtensa/include/xtensa/hal.h (leading notice)",
+      "source_sha256": "2e54b026691b4c3b166500f011d99fec5f0824a08dff489dff75c43311010f89",
+      "notice": "xtensa-hal-header.txt",
+      "sha256": "082caa3b03b0563e4e419897fa5f9edb0994b0004b209c6e3f88473569fe5e65"
+    },
+    {
+      "package": "ESP-IDF 6.0.2 Xtensa headers",
+      "source_path": "components/xtensa/esp32s3/include/xtensa/config/core.h (leading notice)",
+      "source_sha256": "b0f1583a85e628a16630fbd3ad7aa274b46a01785795da11bba3b9545572be91",
+      "notice": "xtensa-config-header.txt",
+      "sha256": "7e9c1a477e4aa547edb009feafb0731f41d428c4ac4ef58ed95aeda0a303f88e"
+    },
+    {
+      "package": "ESP-IDF 6.0.2 Xtensa runtime",
+      "source_path": "components/xtensa/xtensa_vectors.S (leading notice)",
+      "source_sha256": "2a8731e5dfa72fe11df2ea54969028a950db38f6292ce51e5b5633dc6a9995dc",
+      "notice": "xtensa-vectors.txt",
+      "sha256": "8ced766f604c8ec251fafa07bf3c0afcc467b57d4616a889a3b17f4c96a261bf"
+    },
+    {
+      "package": "Bouffalo SDK 2.3.16",
+      "source_path": "components/libc/vsnprintf.c (leading notice)",
+      "source_sha256": "2883b3c1b1824755b35a0d140a2cb5439236d562b6484bd2d8864cf6f0cddbe6",
+      "notice": "bl616-vsnprintf.txt",
+      "sha256": "60efdb3755e7a541b0fbb74b2b26f1ed2a732dda616f9ed1f375957ae0be6847"
+    },
+    {
+      "package": "Bouffalo SDK 2.3.16",
+      "source_path": "components/libc/nuttx/libc/string/lib_vikmemcpy.c (leading notice)",
+      "source_sha256": "4852f771ca6339e0a17500b0cd4e60371681a99d4c022ad07a84096abfddf418",
+      "notice": "bl616-vikmemcpy.txt",
+      "sha256": "192728bb9b9806031df4dd41616208484ee8c8fa0cb73d3d4a765865de988e84"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/api/api_lib.c (leading notice)",
+      "source_sha256": "526d1e90e2becbdeab970dd712665a7dd2285b12bdd9089f17ed4330e77c477e",
+      "notice": "lwip-api_lib.txt",
+      "sha256": "62f39f0475e107bdfe63312cfe1f0c42a74b0dfd3427128c33cbc7828f2846b5"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/api/api_msg.c (leading notice)",
+      "source_sha256": "a793b371032ba38ca5e23fd7fede4c910aea0079ffe612d781109f203eab92a0",
+      "notice": "lwip-api_msg.txt",
+      "sha256": "a216006b45a5c983cfdafc09589585a6f9438ec4736863794dea3c3e4bf7bbe2"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/def.c (leading notice)",
+      "source_sha256": "43723472fe2eacb50102403d7410f3c99c1dba7a37406a761c6a384e3a231ebc",
+      "notice": "lwip-def.txt",
+      "sha256": "1dfbb777f193b6eb1b9b092d1d453f386fe5782925d1ad95d1e8ae0adac7f4c3"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv4/dhcp.c (leading notice)",
+      "source_sha256": "3435a579954121bc7401f44949c573a7018a6fdcded757773b580d5b41183964",
+      "notice": "lwip-dhcp.txt",
+      "sha256": "15a558c38f55ba83732da7a01502555e68ee2257ccd364189b7a8990ce6e0c20"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/dns.c (leading notice)",
+      "source_sha256": "9bd5eb675274eb9e0025cc6af76afe16eb3328de22fab3bb202a9f3bb13ab0d7",
+      "notice": "lwip-dns.txt",
+      "sha256": "9b62d1c81b0d519fa463965002915aa7b299a98f4951d21b72e9c085cfa3c605"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/api/err.c (leading notice)",
+      "source_sha256": "5dd20e93a89f5cf4492e6cc3de49a5b6de6a9b15136963cef2a08a5e411a1f15",
+      "notice": "lwip-err.txt",
+      "sha256": "9b741155b9e4cddb66cf0cf8f56396ab44aaa76716ce28120017c3c0d0a108ca"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv4/etharp.c (leading notice)",
+      "source_sha256": "6d9c882a66362ca0c172c9da9012151105f3bbbb0d876312012cf06473ea7c82",
+      "notice": "lwip-etharp.txt",
+      "sha256": "37634fbbf09384af9f3f3edac2eeda04dbd04927c8d94ed54891f0bcfe941d33"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/netif/ethernet.c (leading notice)",
+      "source_sha256": "7c493427956150ca9e97decd87784df0d2adb0f1504fa262b7e732bee1892eaf",
+      "notice": "lwip-ethernet.txt",
+      "sha256": "510a1ef1856ce5ac6a7e202f4ec36ccb2117a4f33b8be167ed1eeac4beef7b23"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv6/ethip6.c (leading notice)",
+      "source_sha256": "548b460688f824015b5b30401cf907828f1dc088a8442d8ee43e4049c1e1401d",
+      "notice": "lwip-ethip6.txt",
+      "sha256": "66129b6ab4eddd060f34a3e51b68268da16ff982e3ee62a8e95dad92e9ded010"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv4/icmp.c (leading notice)",
+      "source_sha256": "18f0a520157eb2600e54548f90720aaa1b4719b361d6e12f7406e8c440a57c4e",
+      "notice": "lwip-icmp.txt",
+      "sha256": "9297779d907f343b5675641fc982ab6d6e28ea174276a5862753860450769a7d"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv6/icmp6.c (leading notice)",
+      "source_sha256": "ff2f7989859c9b3cb4c0d00f12b80f1903b5ff953a357cf9f7e9c05d0cf2a4ee",
+      "notice": "lwip-icmp6.txt",
+      "sha256": "3a8a5f1c01e031b2dfdb36a7e53d6dfe6f89109c87c7e76a081d14dff11a00c8"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv4/igmp.c (leading notice)",
+      "source_sha256": "5951e603d6c3b70f432227bf2986a5015e13aa3b12de3a438d5f2c1a5bb0dd48",
+      "notice": "lwip-igmp.txt",
+      "sha256": "082db43b52500d752a772b88179dc3a874f24b93cea3153e6e41dd7331d9c72c"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/inet_chksum.c (leading notice)",
+      "source_sha256": "fc82b44fc866704a51c0aacd6037b10802b88e8576e1b691917cd2b863878b1b",
+      "notice": "lwip-inet_chksum.txt",
+      "sha256": "c92fbfbde1c314604e31d98517c6632915bd0eabbd4469788944cc9e5269d479"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/init.c (leading notice)",
+      "source_sha256": "4fcd0f891f38b73e1ac4bb518ce54152bb816516375c4e85007959fa8b32ab36",
+      "notice": "lwip-init.txt",
+      "sha256": "b1d07c802e0ca856e71c5af30a6b49b95d3ec6f7f6acd1ffa68f25bb66d60b5b"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ip.c (leading notice)",
+      "source_sha256": "82d0fc6b45c6d1af88bdece3229fc9821274263c261369de4f81b8d6c80751e7",
+      "notice": "lwip-ip.txt",
+      "sha256": "df9a5ffcf917d8f9b767516c93bb710b7a3ae190bb2653c495c47592a2a7121a"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv4/ip4.c (leading notice)",
+      "source_sha256": "72e0d201e2ab2bf18f48a50d5bbccc19a79137488514b1ec7b3c467e6d96d677",
+      "notice": "lwip-ip4.txt",
+      "sha256": "07996ad02bfa9bd4ce750c9502989fd1a3609e6964ffdbe622eb6454906c21c0"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv4/ip4_addr.c (leading notice)",
+      "source_sha256": "b440b85c9e49e60510cfa61d40e24b0e2ad480e23a821a94017e42df09dcf8be",
+      "notice": "lwip-ip4_addr.txt",
+      "sha256": "794d963fb94d3a42da65a1337b7d838774260d071625c9c43ce9e256f2fc1ccf"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv4/ip4_frag.c (leading notice)",
+      "source_sha256": "4d4f106365f4522f51f3fec2887ed0b3b8e59fa3ee64c03668bbba4554406de5",
+      "notice": "lwip-ip4_frag.txt",
+      "sha256": "90beb0c687a36b171066290332590b9663339e721d5502bedbe3cf03ace382aa"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv6/ip6.c (leading notice)",
+      "source_sha256": "d48495404ceea84fdc97677deff00a463b2dcee59f7ead3a7661c26344e9cea0",
+      "notice": "lwip-ip6.txt",
+      "sha256": "0a22e456268e35de6dbe90cb215b033a1403cc115a392b9107c0de6b76c91a35"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv6/ip6_addr.c (leading notice)",
+      "source_sha256": "af20c31623fa8bcc50fd41855b7308d9492f7272147f5018aea069358beb7bce",
+      "notice": "lwip-ip6_addr.txt",
+      "sha256": "7c62bf89a17fb2c1914d0b1c78456955a402503742dbb8f5e209e4e90ca953db"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv6/ip6_frag.c (leading notice)",
+      "source_sha256": "290040a80f5a40a621e58951d4c9b88383a6048e668c5c9285d4eb1ef55e868c",
+      "notice": "lwip-ip6_frag.txt",
+      "sha256": "254bc41cc84b18975924034eb6545d572368a22560ce9f3e2016d06aeb08fdd1"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/mem.c (leading notice)",
+      "source_sha256": "803230db732fd07b7739e5500bfd957690809f63e3acae54e5f98060189202a8",
+      "notice": "lwip-mem.txt",
+      "sha256": "89627bc6d5d660e8ebca9016e021bec158e5220c33d5872368d38ff1d910bd6a"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/memp.c (leading notice)",
+      "source_sha256": "6fee095f67be502fc9161332842a394848e8b9480e60087d827a54aa6fd040fe",
+      "notice": "lwip-memp.txt",
+      "sha256": "20af2a55dfd8873cfca2cd8e9238ad9d353b5a5a90ac557546fba4983e184c80"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv6/mld6.c (leading notice)",
+      "source_sha256": "c2f97726e714d6804a5031e6a4bec223f604757d43e47b9b7516171fb24aac3f",
+      "notice": "lwip-mld6.txt",
+      "sha256": "4566841168aa9312ef790fb3e0df7ab296deb97a3fd5d331b784b4cd843852fa"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/ipv6/nd6.c (leading notice)",
+      "source_sha256": "46adbc0716ec01ce1f92fea44da7a6432bb55e510408069bd4beb53979e38106",
+      "notice": "lwip-nd6.txt",
+      "sha256": "16136488b9db8c39daf2036b74e394ed2fb65cb9118c631404ee9ce17a54c251"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/api/netbuf.c (leading notice)",
+      "source_sha256": "2b2bc92804b38f37eb865714d68e5039fa7fe7ad43aabfed7cd39528b93a35b4",
+      "notice": "lwip-netbuf.txt",
+      "sha256": "23069170c4023df9fb251fd041c6d8ae6ddefb0aabf653a334093ec0c59a25a7"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/netif.c (leading notice)",
+      "source_sha256": "69a8bc5c70809bfb441639cd56dcea3c36c40f75881da0b30055e0df391e2b95",
+      "notice": "lwip-netif.txt",
+      "sha256": "ada7b446259c8ac7d19a0c1c3091e86021de12e5ac7a8e9554206c7ddae8ce6e"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/pbuf.c (leading notice)",
+      "source_sha256": "dbf73163db7db38e398ac8bf1e1c3de3b5b200bc8910b2698bace53acbf339d3",
+      "notice": "lwip-pbuf.txt",
+      "sha256": "5ed7fbd0d272ffb5224dc4199c4c2ce8f51b9f6cd0a041db5385d4eb2c8e6ca1"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/raw.c (leading notice)",
+      "source_sha256": "3ba4f2e5d2b61bbfbe813653c7f4e88e2542d567808d3f03be000e0876ce0392",
+      "notice": "lwip-raw.txt",
+      "sha256": "cb21094fbcccce07ac2970f6c0fd068f69df493bf4774ffd0ec4a86fa6c1b114"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/api/sockets.c (leading notice)",
+      "source_sha256": "861822d05ac60f68228279036a966c26acb1282b8f2f7bd0c4672129c7fd74a4",
+      "notice": "lwip-sockets.txt",
+      "sha256": "36f278ac6738e25d4e7c0f84657109d396e6cf5093b2ebeb81997da215a27f24"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/tcp.c (leading notice)",
+      "source_sha256": "add731715c74fbcb50f85ce504e32168f93dd66c0d4f8aa42d355227f53fe59d",
+      "notice": "lwip-tcp.txt",
+      "sha256": "d0b6854c9e17eb39a1a63b33d4a91c26b674011ead92ea383eae312860b2c2a5"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/tcp_in.c (leading notice)",
+      "source_sha256": "387d39863ae183f538cf762d8b5ebddda173d53602fff4759d45c19bddcca7ae",
+      "notice": "lwip-tcp_in.txt",
+      "sha256": "75a24bfe03204699858dd633ac2c1cac5ecb6a582ac54738a79279bc8570410c"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/tcp_out.c (leading notice)",
+      "source_sha256": "f8d44fafd6f9dc81442317f9d196aec772f37e02bfdb8ef601601a73454e7660",
+      "notice": "lwip-tcp_out.txt",
+      "sha256": "444d15ff0c89fe19d7317674b87605dfd3c497711678c4b7a62469372752b5f6"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/api/tcpip.c (leading notice)",
+      "source_sha256": "486a8ad6d219bd9c3ed5e030715d457589537678a059b74e4debe687657e03e9",
+      "notice": "lwip-tcpip.txt",
+      "sha256": "fd15259e583d74fe35de15f2b54d92a55516ea781c3a4e367345515c5102e8bd"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/timeouts.c (leading notice)",
+      "source_sha256": "373d44f83a092e02c2da112355fe4c783a1e56d019859178e8f48d9acd154f17",
+      "notice": "lwip-timeouts.txt",
+      "sha256": "35509dfce485820b422bcb4393d80b50823265910b73f27886351c9b5f34a65d"
+    },
+    {
+      "package": "lwIP in ESP-IDF 6.0.2",
+      "source_path": "components/lwip/lwip/src/core/udp.c (leading notice)",
+      "source_sha256": "6e55befbf36fe59bbbf18b45bbc9a5af02c7794a52d43874eb818dd3e0509a35",
+      "notice": "lwip-udp.txt",
+      "sha256": "ffa1ff58f9327669421f9f4b6f7760e40ef6d53b4a835ebee9f55c7056290cff"
+    },
+    {
+      "package": "ESP-IDF 6.0.2 (BSD-3-Clause; see lwip.txt)",
+      "source_path": "components/esp_netif/lwip/netif/wlanif.c (leading notice)",
+      "source_sha256": "7a0b3e4922ce5acc780d49f0d9d541f7f3e5b90b47dcd5f1f966c16ca183e789",
+      "notice": "esp-idf-wlanif-attribution.txt",
+      "sha256": "5da331a4c8e60e4bbe94b589c5e9d2b21451c171ff37e7d1cb869433c614cd8c"
+    },
+    {
+      "package": "Newlib 3.2.0 (installed BL616 toolchain version header)",
+      "source_path": "newlib-3.2.0/COPYING.NEWLIB",
+      "source_url": "https://sourceware.org/pub/newlib/newlib-3.2.0.tar.gz",
+      "notice": "bl616-newlib-3.2.0.txt",
+      "sha256": "dec5d419a7a4b27c064c8367a21e5d7b58aefc162719dc169bc4f82a88994859"
+    },
+    {
+      "package": "Apache NuttX portions imported by Bouffalo SDK",
+      "source_path": "NOTICE (project attribution excerpt; unrelated FAT/board sections omitted)",
+      "source_url": "https://raw.githubusercontent.com/apache/nuttx/nuttx-12.0.0/NOTICE",
+      "notice": "nuttx-project-NOTICE.txt",
+      "sha256": "f280fc32b68c831fd6847bbecf01a45c1bd8e907d719bc7c68a4f94ce25eeeda"
+    }
+  ],
+  "remaining": [
+    "Verify and maintain source-download availability when publishing the final pack; directions are in docs/BUILD-SOURCES.txt.",
+    "Re-run retained-input and notice review if firmware dependencies change.",
+    "Qualified confirmation of GPL treatment for linked prebuilt vendor SDK libraries: System Libraries exclusion or an appropriate linking permission; binary redistribution notices alone do not settle this."
+  ],
+  "resolved_scope": {
+    "wifi_phy_coexistence": "Pinned SDK library grants and exact Apache-2.0 notices retained; notice review complete.",
+    "gowin_generated_wrappers": "Not bundled in coordinated release after direct NES PLL instance and standalone-source exclusions. No tool executable or vendor simulation library bundled.",
+    "bl616_runtime_notices": "Newlib 3.2.0 aggregate notice matches installed version header; GCC GPL-3.0/runtime exception texts already retained; NuttX project attribution added alongside explicit Apache source headers. Not a claim to reproduce downstream toolchain binaries.",
+    "final_candidate_maps": "Fresh S3 application, bootloader and BL616 retained input sets match the reviewed inventories (658/33/65). Exact build receipts are retained.",
+    "tlsf_xtensa": "Collected TLSF and Cadence/Xtensa header/config/vector notices are retained; earlier generic outstanding entries are superseded by the collected texts.",
+    "source_delivery": "Project archives, managed-component source archive, exact SDK/submodule download catalog and candidate rebuild configuration prepared; 27 upstream archive URLs checked. Ongoing availability is a release responsibility."
+  }
+}
