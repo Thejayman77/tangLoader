@@ -26,6 +26,76 @@ identify the file or asset concerned.
 - [Writing a core](docs/CORE_PROTOCOL.md), [web/API access](docs/WEB-ACCESS.txt).
 - [Licensing](LICENSING.txt) and [source export process](docs/SOURCE-EXPORT.txt).
 
+## Using tangLoader
+
+Install it first with [docs/INSTALL.txt](docs/INSTALL.txt): it takes you
+from bare boards to the menu on the TV. After that, day-to-day use is the
+TV menu and a web page.
+
+### The TV menu
+
+The home screen lists your systems; pick one, then a game. Continue resumes
+the game with the most recent automatic save on the card, Save states lists every game's saves with
+pictures, and Settings has Controllers, Volume, Text size and an SD card
+browser. In a game, hold **Select + Start** for a second (or press the pad's
+or keyboard's **Home**) for the in-game menu: save and load states, volume,
+picture and scaling, the core's own options, Controllers, Reset game and
+Exit to menu.
+
+Set up your gamepad once in **Settings > Controllers > Set up a pad**. Many
+pads' automatic layouts have only basic buttons, and arcade games need Coin
+and Start.
+
+### The web page
+
+Open `http://tangloader.local/` from a computer or phone on the same network.
+If that name does not resolve, use the IP address the S3 printed when it
+joined Wi-Fi (the TV shows it under Settings, and in the banner if no
+controller is set up). The page is for a trusted home network only: it has
+no login ([WEB-ACCESS.txt](docs/WEB-ACCESS.txt)).
+
+| Tab | What it is for |
+|---|---|
+| Board | What is loaded, S3 firmware updates, and Controllers: USB input status, devices that couldn't be used, and keyboard/mouse receiver settings |
+| Cores | The stored cores: Load, Set default (only for the menu, slot 0), Main (which core a system uses), Types, Rename, Delete |
+| Add core | Upload a `.tlc` (or `.fs`) into a slot, with its System, file types and ROM-info database |
+| ROM library | Per folder: Auto-fill names, details and box art for your games, edit them, upload ROMs to the card |
+| Save states | Save and load the running game's states; browse every game's saves |
+| Appearance | Backgrounds, logos and titles for each system ([THEMES.md](docs/THEMES.md)) |
+| Log | What the page did, with any errors |
+
+### Adding the cores from the release pack
+
+In **Add core**, upload each file from the pack's `cores/` folder into its
+slot with these settings (the menu goes in slot 0 first; then use **Set
+default** on it in **Cores**):
+
+| File | Slot | System | Opens | ROM info |
+|---|---|---|---|---|
+| menu.tlc | 0 | (empty) | (empty) | (empty) |
+| dospga.tlc | 1 | DOSPGA | (empty) | (empty) |
+| nes.tlc | 2 | NES | nes | Nintendo - Nintendo Entertainment System |
+| coco2.tlc | 3 | CoCo 2 | ccc,rom | Tandy - TRS-80 Color Computer |
+| pacman.tlc | 4 | Arcade | zip | (empty) |
+| galaga.tlc | 5 | Arcade | zip | (empty) |
+| digdug.tlc | 6 | Arcade | zip | (empty) |
+| atari2600.tlc | 7 | Atari 2600 | a26,bin | Atari - 2600 |
+| arkanoid.tlc | 10 | Arcade | zip | (empty) |
+
+### Your games on the card
+
+Games are yours to supply; none are included. Put them in folders under
+`ROMS` on the card, for example `ROMS/NES`, `ROMS/A2600`, `ROMS/COCO2` and
+`ROMS/ARCADE`, then use the ROM library's Auto-fill for names and box art.
+
+- **CoCo 2** also needs its BASIC ROMs in `ROMS/COCO2/SYSTEM`: `bas13.rom`
+  and `extbas11.rom`.
+- **Arcade** games are MAME ZIPs of the supported sets: `pacman`, `galaga`
+  (with `namco54`), `digdug1` and `arkanoidu`
+  ([tangCade](https://github.com/Thejayman77/tangCade)).
+- **DOSPGA** boots DOS from the card itself: build the card image as in
+  INSTALL.txt step 8, then copy your DOS games onto it.
+
 ## V1 display target
 
 The reference display is the UCTRONICS 7-inch U6104 (UC-595) panel with an
@@ -94,7 +164,14 @@ was GPIO 0/1/3/4 for TCK/TMS/TDI/TDO.
   needs ADC1 pins (S3: GPIO1–10). Avoid GPIO0/3/45/46 (strapping), 19/20 (USB),
   43/44 (UART0) and 35–37 (octal PSRAM).
 
-## Building from source
+## For developers
+
+The rest of this page is for building the firmware and cores and for the
+S3's serial console. If you're installing the release pack, follow
+INSTALL.txt for the initial USB and serial-console steps. You can skip the
+build instructions and command reference below.
+
+### Building from source
 
 The FPGA cores build against this repository's shared blocks (`fabric/`), so
 check the projects out side by side:
@@ -108,7 +185,7 @@ The release pack's `sources/project-source.tar.gz` holds all six in this
 layout, at the exact commits of the release. The ESP32-S3 firmware builds on
 its own (below; pinned dependencies in `docs/BUILD-SOURCES.txt`).
 
-## Build and flash
+### Build and flash
 
 ```sh
 . /path/to/esp-idf-v6.0.2/export.sh
@@ -117,7 +194,7 @@ idf.py build
 idf.py -p YOUR_S3_PORT flash monitor
 ```
 
-## Console commands
+### Console commands
 
 - `ram`: free internal RAM and PSRAM, minimum free since boot, and largest free
   block (bytes). Use during web transfers or other busy work; the linker size
@@ -137,7 +214,7 @@ idf.py -p YOUR_S3_PORT flash monitor
 Before anything drives JTAG it re-probes the lines. The BL616 releases them
 only in standalone (header-power) use, via `bl616/release_jtag`.
 
-## Shell and SD card
+### Shell and SD card
 
 Cores that include `fabric/shell/tl_shell.v` let the MCU reach the FPGA's SD
 card and the running core over the same JTAG wires. Contract: `docs/SHELL.md`.
@@ -148,7 +225,7 @@ Test core: `fabric/shelltest/run.sh` (Gowin IDE).
 - `sd read <lba>`, `sd stream <lba> <n>` (shelltest core), `sd div <n>`, `sd uspeed <n>`.
 - `ls [path]`: list a directory, `0:/` = first FAT partition, `1:/` = partition 2.
 
-## Putting a core in a slot
+### Putting a core in a slot
 
 ```sh
 python3 tools/fs2core.py path/to/core.fs --name NAME --upload http://tangloader.local [--id N]
