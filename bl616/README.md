@@ -5,6 +5,9 @@ is a tiny app for flash address 0x40000. Sipeed's Partner firmware at 0x0 starts
 it when no PC USB host is present at power-up, and it sets those pins as inputs
 so the C3 can own JTAG.
 
+`usb_jtag/` is the USB-JTAG bridge that replaces it in the same slot, so the
+controller can reach the FPGA over the Nano's USB-C. See `usb_jtag/README.md`.
+
 ## Toolchain
 
 - Bouffalo SDK v2.3.16 in `~/bouffalo/bouffalo_sdk`.
