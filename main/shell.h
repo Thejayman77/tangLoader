@@ -45,3 +45,15 @@ bool shell_creg_w8(uint16_t addr, uint8_t v);
 int shell_creg_r8(uint16_t addr);  /* -1 on error */
 /* Many core registers at once (v4: CREG_BLKRD through the buffer, 512 per step). */
 bool shell_creg_block_read(uint16_t addr, uint8_t *dst, int n);
+
+/* Accelerated paths when the JTAG transport offers them (jtag_accel(); the
+ * USB/BL616 transport). Same results and session-fault rules as the
+ * shell_cmd() sequences they replace. */
+bool shell_sd_accel(void);
+int shell_sd_cmd(uint8_t cmd, uint32_t arg, uint8_t crc); /* R1 or -1 */
+/* CMD17 at card_addr, SD_RDBLK, 512 bytes from the shell buffer */
+bool shell_sd_read_block(uint32_t card_addr, uint8_t *buf512, int *r1, uint32_t *rdblk_resp);
+/* op/arg up to count times; returns how many succeeded */
+int shell_cmd_repeat(uint8_t op, uint32_t arg, int count, uint32_t *resp);
+
+bool shell_stream_usb55(uint32_t addr,const uint8_t *src,int n);

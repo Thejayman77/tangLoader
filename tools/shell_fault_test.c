@@ -10,6 +10,7 @@ static int scans, faults, mode;
 static uint32_t command;
 void ops_session_fault(void) { faults++; }
 void jtag_set_user_ns(uint32_t ns) { (void)ns; }
+const jtag_accel_t *jtag_accel(void) { return NULL; } /* direct JTAG */
 void jtag_shift_ir(uint32_t ir, int bits) { (void)ir; (void)bits; }
 void jtag_dr_scan_fast(const uint8_t *tx, uint8_t *rx, int bits)
 {

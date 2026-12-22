@@ -90,8 +90,11 @@ Left column:
   have system ROMs; the line goes once it has said it has none, at its
   first launch). Start on a core that turns out to need a game (NES)
   comes straight back to its list: "NES starts with a game: choose one".
-- **Continue:** the game with the newest automatic state (written on Exit
-  to menu), named, with its system and age. A loads that state. It first
+- Selecting a game with saved states opens its launch choices on the loader.
+  Choose **Play fresh**, **Continue from Auto**, or a used numbered slot.
+  Auto is highlighted when present. With only numbered saves, Play fresh is
+  highlighted. B returns to the same game. Games without states launch directly.
+- **Continue:** the game with the newest automatic state (written by Save & exit), named, with its system and age. A loads that state. It first
   checks that a stored core opens the file, then that the file is on the
   card (the card itself, not the library, which leaves files out); if not,
   it says which and leaves the saves to Save states. It never picks another

@@ -25,3 +25,11 @@ bool sd_write(uint32_t lba, const uint8_t *buf512);
 /* Stream count blocks from lba into the core's ROM port at rom_addr. */
 bool sd_stream(uint32_t lba, uint32_t count, uint32_t rom_addr);
 bool sd_write_buf(uint32_t lba); /* the shell buffer -> block (v4), no read-back */
+
+/* NULL on success. The diagnostic never includes the card serial number. */
+const char *sd_identity_error(uint8_t cid[16]);
+bool sd_extent_identity(uint8_t cid[16]);
+bool sd_extent_fresh(uint32_t lba, uint8_t *buf);
+bool sd_native_read(uint32_t lba,uint8_t *buf);
+/* Local reinstall only, after verified stream and durable pending record. */
+bool sd_clear_linux_superblock(uint32_t base,uint32_t count,const uint8_t cid[16]);

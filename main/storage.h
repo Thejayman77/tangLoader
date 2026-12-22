@@ -8,7 +8,7 @@
 
 #define CORE_ID_MAX 99
 
-bool storage_init(void); /* mount LittleFS on the "cores" partition (formats if needed) */
+bool storage_init(void); /* mount LittleFS on the "cores" partition (initializes only fully erased storage) */
 void storage_usage(size_t *total, size_t *used);
 
 /* Calls cb for each valid core, in id order. */
@@ -128,3 +128,5 @@ static inline int storage_hwid_from_launch(bool loaded, bool launched, int hwid)
 typedef int (*core_source_fn)(uint8_t *buf, size_t len, void *ctx); /* fill buf, 0 = ok */
 int storage_store_raw(int id, const char *name, uint32_t len, core_source_fn src, void *ctx,
                       char *err, size_t errlen);
+
+bool storage_verify_menu(uint32_t crc,uint32_t uc);

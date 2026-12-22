@@ -7,10 +7,14 @@
 #include <string.h>
 #include <strings.h>
 
-static inline bool webguard_host(const char *host, const char *ip)
+static inline bool webguard_host(const char *host, const char *ip, const char *label)
 {
     if (!host || !*host) return false;
-    const char *names[] = {"tangloader.local", "tangloader.local.", ip};
+    char local[40], dotted[40];
+    if (!label || strlen(label) > 31) return false;
+    snprintf(local, sizeof local, "%s.local", label);
+    snprintf(dotted, sizeof dotted, "%s.local.", label);
+    const char *names[] = {local, dotted, ip};
     for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++) {
         if (!names[i] || !*names[i]) continue;
         size_t n = strlen(names[i]);
@@ -29,10 +33,10 @@ static inline bool webguard_origin(const char *origin, const char *host)
     if (h >= 3 && !strcmp(host + h - 3, ":80")) h -= 3;
     return a == h && !strncasecmp(authority, host, a);
 }
-static inline bool webguard_allow(const char *host, const char *ip, const char *origin,
+static inline bool webguard_allow(const char *host, const char *ip, const char *label, const char *origin,
                                   const char *fetch_site, bool writes, const char *header)
 {
-    return webguard_host(host, ip) && webguard_origin(origin, host) &&
+    return webguard_host(host, ip, label) && webguard_origin(origin, host) &&
            (!fetch_site || strcmp(fetch_site, "cross-site")) &&
            (!writes || (header && !strcmp(header, "1")));
 }

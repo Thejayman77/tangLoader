@@ -14,5 +14,5 @@ void pads_close(void);
 bool pads_is_open(void);
 /* one poll: held pad bits and presses latched since the last poll (pad word
  * bits, docs/USB.md). Returns true when the screen changed. */
-bool pads_service(uint16_t held, uint16_t pressed);
+bool pads_service(uint16_t held, uint16_t pressed, int64_t now_us);
 void pads_render(pads_put_fn put, int cols, int rows, int top);

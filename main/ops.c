@@ -1,3 +1,5 @@
+#include "lease.h"
+#include "journal.h"
 #include "ops.h"
 
 #include <stdio.h>
@@ -8,10 +10,11 @@
 #include "freertos/semphr.h"
 #include "gowin.h"
 #include "jtag.h"
+#include "link.h"
 #include "nvs.h"
 #include "probe.h"
 #include "spiflash.h"
-#include "storage.h"
+#include "linux_slot.h"
 
 static SemaphoreHandle_t s_lock;
 static volatile uint32_t s_gen; /* bumped by anything that reconfigures or erases the FPGA */
@@ -31,10 +34,70 @@ static volatile bool s_busy;
 void ops_init(void) { s_lock = xSemaphoreCreateMutex(); }
 bool ops_busy(void) { return s_busy; }
 
-static bool take(char *msg, size_t n)
+typedef struct {
+    uint32_t count, timeouts;
+    int64_t wait_us, max_wait_us, max_hold_us;
+} lock_stat_t;
+static portMUX_TYPE s_stat_lock = portMUX_INITIALIZER_UNLOCKED;
+static lock_stat_t s_stats[OPS_USERS];
+static ops_user_t s_owner;  /* protected by s_lock */
+static int64_t s_acquired;
+static unsigned s_epoch, s_hold_epoch;
+/* Only this task can reuse its reservation. Never make the mutex recursive
+ * for uploads, saves, launches or any other operation. */
+static _Thread_local bool s_reserved, s_inside;
+
+void ops_lock_reset(void)
 {
-    /* wait briefly: the menu task polls the running core in the background */
-    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(1500)) != pdTRUE) {
+    portENTER_CRITICAL(&s_stat_lock);
+    ++s_epoch;
+    memset(s_stats, 0, sizeof s_stats);
+    portEXIT_CRITICAL(&s_stat_lock);
+}
+
+void ops_lock_times(char *out, size_t n)
+{
+    static const char *const names[OPS_USERS] = {
+        "other", "poll", "web_write", "crc", "art", "background", "info", "library", "save"
+    };
+    lock_stat_t copy[OPS_USERS];
+    portENTER_CRITICAL(&s_stat_lock);
+    memcpy(copy, s_stats, sizeof copy);
+    portEXIT_CRITICAL(&s_stat_lock);
+    size_t pos = 0;
+    for (int i = 0; i < OPS_USERS && pos < n; i++) {
+        const lock_stat_t *v = &copy[i];
+        pos += snprintf(out + pos, n - pos,
+            "%s\"%s\":{\"count\":%lu,\"timeouts\":%lu,\"wait_us\":%lld,"
+            "\"max_wait_us\":%lld,\"max_hold_us\":%lld}%s",
+            i ? "," : "{", names[i], (unsigned long)v->count, (unsigned long)v->timeouts,
+            (long long)v->wait_us, (long long)v->max_wait_us, (long long)v->max_hold_us,
+            i == OPS_USERS - 1 ? "}" : "");
+    }
+}
+
+static bool take_for(ops_user_t user, unsigned ms, char *msg, size_t n)
+{
+    int64_t start = esp_timer_get_time();
+    bool ok = xSemaphoreTake(s_lock, pdMS_TO_TICKS(ms)) == pdTRUE;
+    int64_t now = esp_timer_get_time(), wait = now - start;
+    portENTER_CRITICAL(&s_stat_lock);
+    lock_stat_t *v = &s_stats[user];
+    v->wait_us += wait;
+    if (wait > v->max_wait_us) v->max_wait_us = wait;
+    if (ok) {
+        v->count++;
+        s_owner = user;
+        s_hold_epoch = s_epoch;
+        s_acquired = now;
+    } else v->timeouts++;
+    portEXIT_CRITICAL(&s_stat_lock);
+    if (ok && user!=OPS_POLL && lease_active()) {
+        xSemaphoreGive(s_lock);
+        if (msg) snprintf(msg,n,"Exit Linux on the device first");
+        return false;
+    }
+    if (!ok) {
         if (msg) snprintf(msg, n, "busy: another JTAG operation is running");
         return false;
     }
@@ -42,22 +105,73 @@ static bool take(char *msg, size_t n)
     return true;
 }
 
+static bool take(char *msg, size_t n) { return take_for(OPS_OTHER, 1500, msg, n); }
+
+static void unlock_ops(void)
+{
+    int64_t held = esp_timer_get_time() - s_acquired;
+    portENTER_CRITICAL(&s_stat_lock);
+    lock_stat_t *v = &s_stats[s_owner];
+    if (s_hold_epoch == s_epoch && held > v->max_hold_us) v->max_hold_us = held;
+    portEXIT_CRITICAL(&s_stat_lock);
+    s_busy = false;
+    xSemaphoreGive(s_lock);
+}
+
 static void give(void)
+{
+    jtag_release();
+    unlock_ops();
+}
+
+bool ops_menu_reserve(ops_user_t user)
+{
+    if (s_reserved || !take_for(user, 0, NULL, 0)) return false;
+    s_reserved = true;
+    return true;
+}
+
+void ops_menu_release(void)
+{
+    configASSERT(s_reserved && !s_inside);
+    s_reserved = false;
+    unlock_ops();
+}
+
+static void session_release(void)
+{
+    jtag_release();
+    s_inside = false;
+    if (!s_reserved) unlock_ops();
+}
+
+/* Right before driving: the active transport's own check (link.c). Direct
+ * JTAG re-probes the lines (the BL616 drives them whenever the Nano is on PC
+ * USB); the USB bridge must have a working session. */
+static bool bus_ok(bool force, char *msg, size_t n) { return link_ready(force, msg, n); }
+
+/* link.c opens and closes USB bridge sessions with the lock held, so no
+ * operation is using the transport meanwhile. */
+void ops_link_lock(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_busy = true;
+}
+void ops_link_unlock(void)
 {
     jtag_release();
     s_busy = false;
     xSemaphoreGive(s_lock);
 }
 
-/* Re-probe right before driving: the BL616 drives the lines whenever the Nano
- * is on PC USB. */
-static bool bus_ok(bool force, char *msg, size_t n)
+/* Save and restart: only when no JTAG work is running (a flash write must not
+ * be cut). On success the lock stays held until the restart. */
+bool ops_try_hold(int ms)
 {
-    if (force) return true;
-    if (probe_lines(false)) return true;
-    printf("JTAG lines look driven (BL616 active?). Not attaching; 'force' overrides.\n");
-    if (msg) snprintf(msg, n, "JTAG lines are driven by something else (Nano on PC USB?)");
-    return false;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(ms)) != pdTRUE) return false;
+    if (lease_active()) { xSemaphoreGive(s_lock); return false; }
+    s_busy = true;
+    return true;
 }
 
 static void flash_record_set(int core, uint32_t crc)
@@ -85,6 +199,12 @@ void ops_flash_record(int *core, uint32_t *crc)
 
 bool ops_probe(bool verbose)
 {
+    if (strcmp(jtag_backend()->name, "direct")) { /* the probe is about the direct wires */
+        link_status_t st;
+        link_status(&st);
+        if (verbose) printf("probe: JTAG path is %s (%s); the line probe applies to direct wiring\n", st.active, st.state);
+        return false;
+    }
     if (!take(NULL, 0)) return false;
     bool ok = probe_lines(verbose);
     give();
@@ -95,10 +215,14 @@ bool ops_idcode(bool force, uint32_t *id)
 {
     if (!take(NULL, 0)) return false;
     bool ok = bus_ok(force, NULL, 0);
+    if (!ok) link_direct_lines_busy();
     if (ok) {
         jtag_attach();
         jtag_reset();
         *id = gw_idcode();
+        link_direct_sample(*id);
+        /* a transport that failed on the way yields 0, an open line 0xFFFFFFFF */
+        ok = *id != 0 && *id != 0xFFFFFFFFu;
     }
     give();
     return ok;
@@ -111,10 +235,12 @@ bool ops_status(bool force, ops_state_t *st)
     if (!take(NULL, 0)) return false;
     st->sampled = true;
     st->bus_clear = bus_ok(force, NULL, 0);
+    if (!st->bus_clear) link_direct_lines_busy(); /* (a lock timeout returned above: not this) */
     if (st->bus_clear) {
         jtag_attach();
         jtag_reset();
         st->idcode = gw_idcode();
+        link_direct_sample(st->idcode);
         st->status = gw_status();
         st->usercode = gw_usercode();
     }
@@ -122,26 +248,62 @@ bool ops_status(bool force, ops_state_t *st)
     return st->bus_clear;
 }
 
-bool ops_load(int id, bool force, char *msg, size_t n)
+static uint32_t linux_gen;
+static bool pinned_load;
+bool linux_image_live(void){return pinned_load && linux_gen==s_gen;}
+static bool load_impl(int id, bool force, char *msg, size_t n, bool recovery, bool blank, unsigned silent)
 {
-    s_gen++; /* the running core is replaced or erased (SPI access needs an SRAM erase) */
-    if (!take(msg, n)) return false;
-    if (s_on_replace) s_on_replace(); /* inside the lock: no card work is using what it frees */
+    if (recovery) {
+        if (!take_for(OPS_POLL,1500,msg,n)) return false;
+        if ((!blank && !silent && !lease_take_force()) || !session_menu(id)) { give();return false; }
+    } else if (!take(msg, n)) return false;
+    if (journal_pending()) {
+        snprintf(msg, n, "SD recovery pending");
+        give();
+        return false;
+    }
     bool ok = false;
     if (bus_ok(force, msg, n)) {
         jtag_attach();
         jtag_reset();
-        ok = gw_load_core(id);
+        if (silent && !silent_confirm(silent,(unsigned)(esp_timer_get_time()/1000))) { give();return false; }
+        if (blank && !session_blank()) { give();return false; }
+        s_gen++; /* invalidate only after the previous shell session has finished */
+        if (s_on_replace) s_on_replace(); /* inside the lock: no card work is using what it frees */
+        ok = gw_load_core(id, jtag_backend() == &jtag_usb_backend);
+        core_header_t lh;
+        linux_gen=s_gen;
+        pinned_load=ok && storage_header(id,&lh) &&
+           linux_slot(id, &lh);
         snprintf(msg, n, ok ? "core %d running from SRAM" : "load of core %d failed (see console)", id);
     }
+    if (recovery && ok) { int flags=0; ok=session_recover(1,&flags,false); }
     give();
     return ok;
 }
 
+bool ops_load(int id,bool force,char *msg,size_t n)
+{
+    return load_impl(id,force,msg,n,false,false,0);
+}
+bool ops_force_menu(int id,char *msg,size_t n)
+{
+    return load_impl(id,false,msg,n,true,false,0);
+}
+bool ops_blank_menu(char *msg,size_t n)
+{
+    return load_impl(0,false,msg,n,true,true,0);
+}
+
 bool ops_flash_write(int id, bool tail, bool force, char *msg, size_t n)
 {
-    s_gen++; /* the running core is replaced or erased (SPI access needs an SRAM erase) */
     if (!take(msg, n)) return false;
+    if (journal_pending()) {
+        snprintf(msg, n, "SD recovery pending");
+        give();
+        return false;
+    }
+    s_gen++; /* invalidate only after the previous shell session has finished */
     if (s_on_replace) s_on_replace(); /* inside the lock: no card work is using what it frees */
     bool ok = false;
     if (bus_ok(force, msg, n)) {
@@ -161,8 +323,8 @@ bool ops_flash_write(int id, bool tail, bool force, char *msg, size_t n)
 
 bool ops_flash_verify(int id, bool force, char *msg, size_t n)
 {
-    s_gen++; /* the running core is replaced or erased (SPI access needs an SRAM erase) */
     if (!take(msg, n)) return false;
+    s_gen++; /* invalidate only after the previous shell session has finished */
     if (s_on_replace) s_on_replace(); /* inside the lock: no card work is using what it frees */
     bool ok = false;
     if (bus_ok(force, msg, n)) {
@@ -180,8 +342,8 @@ bool ops_flash_verify(int id, bool force, char *msg, size_t n)
 
 bool ops_flash_id(bool force, char *msg, size_t n)
 {
-    s_gen++; /* the running core is replaced or erased (SPI access needs an SRAM erase) */
     if (!take(msg, n)) return false;
+    s_gen++; /* invalidate only after the previous shell session has finished */
     if (s_on_replace) s_on_replace(); /* inside the lock: no card work is using what it frees */
     bool ok = bus_ok(force, msg, n) && spiflash_id();
     give();
@@ -190,8 +352,8 @@ bool ops_flash_id(bool force, char *msg, size_t n)
 
 int ops_flash_backup(int id, uint32_t len, bool force, char *msg, size_t n)
 {
-    s_gen++; /* the running core is replaced or erased (SPI access needs an SRAM erase) */
     if (!take(msg, n)) return -1;
+    s_gen++; /* invalidate only after the previous shell session has finished */
     if (s_on_replace) s_on_replace(); /* inside the lock: no card work is using what it frees */
     int got = -1;
     if (bus_ok(force, msg, n)) {
@@ -205,8 +367,13 @@ int ops_flash_backup(int id, uint32_t len, bool force, char *msg, size_t n)
 
 bool ops_reload(bool force, char *msg, size_t n)
 {
-    s_gen++; /* the running core is replaced or erased (SPI access needs an SRAM erase) */
     if (!take(msg, n)) return false;
+    if (journal_pending()) {
+        snprintf(msg, n, "SD recovery pending");
+        give();
+        return false;
+    }
+    s_gen++; /* invalidate only after the previous shell session has finished */
     if (s_on_replace) s_on_replace(); /* inside the lock: no card work is using what it frees */
     bool ok = bus_ok(force, msg, n);
     if (ok) {
@@ -222,8 +389,13 @@ bool ops_reload(bool force, char *msg, size_t n)
 
 bool ops_erase(bool force, char *msg, size_t n)
 {
-    s_gen++; /* the running core is erased */
     if (!take(msg, n)) return false;
+    if (journal_pending()) {
+        snprintf(msg, n, "SD recovery pending");
+        give();
+        return false;
+    }
+    s_gen++; /* invalidate only after the previous shell session has finished */
     if (s_on_replace) s_on_replace(); /* inside the lock: no card work is using what it frees */
     bool ok = bus_ok(force, msg, n);
     if (ok) {
@@ -260,7 +432,7 @@ bool ops_swap(int a, int b, char *msg, size_t n)
 
 bool ops_promote(int id, char *msg, size_t n)
 {
-    s_gen++; /* the running core is replaced or erased (SPI access needs an SRAM erase) */
+    /* ops_flash_write advances the FPGA generation under the lock. */
     if (id == 0) return ops_flash_write(0, false, false, msg, n);
     if (ops_busy()) {
         snprintf(msg, n, "busy: another JTAG operation is running");
@@ -298,6 +470,11 @@ bool ops_user_scan(uint8_t ir, const uint32_t *out, uint32_t *in, int n, int bit
         return false;
     }
     if (!take(msg, len)) return false;
+    if (journal_pending()) {
+        snprintf(msg, len, "SD recovery pending");
+        give();
+        return false;
+    }
     bool ok = bus_ok(false, msg, len);
     if (ok) {
         jtag_attach();
@@ -315,15 +492,21 @@ bool ops_user_scan(uint8_t ir, const uint32_t *out, uint32_t *in, int n, int bit
  * ~15 ms, so a session reuses a clear probe from the last 500 ms. Loads, flash
  * work and everything else still probe every time. */
 static int64_t s_probe_ok_t;
+static uint32_t s_probe_ok_gen; /* link generation of that probe: a USB bridge change ends it */
 
-bool ops_session_begin(char *msg, size_t n)
+ops_result_t ops_session_try(ops_user_t user, unsigned timeout_ms, char *msg, size_t n)
 {
-    if (!take(msg, n)) return false;
+    if (s_inside) {
+        if (msg) snprintf(msg, n, "busy: JTAG session already active");
+        return OPS_BUSY;
+    }
+    if (!s_reserved && !take_for(user, timeout_ms, msg, n)) return OPS_BUSY;
+    s_inside = true;
     int64_t now = esp_timer_get_time();
-    if (s_probe_ok_t && now - s_probe_ok_t < 500000) {
+    if (s_probe_ok_t && now - s_probe_ok_t < 500000 && s_probe_ok_gen == link_generation()) {
         jtag_attach();
         jtag_reset();
-        return true;
+        return OPS_OK;
     }
     if (!bus_ok(false, msg, n)) {
         s_bus_lost = true;
@@ -333,18 +516,31 @@ bool ops_session_begin(char *msg, size_t n)
          * A busy mutex is not evidence of loss and does not reach this path. */
         if (s_probe_ok_t) s_gen++;
         s_probe_ok_t = 0;
-        give();
-        return false;
+        session_release();
+        return OPS_BUS;
     }
     s_probe_ok_t = now;
+    s_probe_ok_gen = link_generation();
     s_bus_lost = false;
     jtag_attach();
     jtag_reset();
-    return true;
+    return OPS_OK;
+}
+
+bool ops_session_begin(char *msg, size_t n)
+{
+    return ops_session_try(OPS_OTHER, 1500, msg, n) == OPS_OK;
 }
 
 void ops_session_end(void)
 {
     jtag_reset();
-    give();
+    session_release();
+}
+
+bool ops_silent_menu(unsigned offer,char *msg,size_t n)
+{
+    bool ok=offer && load_impl(0,false,msg,n,true,false,offer);
+    lease_end_turn();
+    return ok;
 }

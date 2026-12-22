@@ -1,3 +1,4 @@
+#include "lease.h"
 /* In-game menu (fabric/osd, docs/OSD.md). When a core with an OSD (register
  * 0x900 = 1) raises the platform hotkey, the menu task opens this: the core is
  * paused (core_ctrl[1]) and shows the window (core_ctrl[2]). Navigation comes
@@ -26,6 +27,7 @@
 #include "picture.h"
 #include "save.h"
 #include "shell.h"
+#include "ops.h"
 #include "state.h"
 #include "usb.h"
 #include "volume.h"
@@ -42,14 +44,18 @@
 #define A_SEL 0x30   /* black on cyan */
 #define A_HELP 0x13  /* cyan on blue */
 
-enum { IT_RESUME, IT_SAVE, IT_LOAD, IT_VOLUME, IT_ASPECT, IT_SCALE, IT_OSCAN, IT_CTRL, IT_CLEARHS, IT_RESET, IT_EXIT, IT_N };
-static const char *s_items[IT_N] = {"Resume",   "Save state",  "Load state", "Volume",            "Picture",   "Scaling",
-                                    "Overscan", "Controllers", "Clear high scores", "Reset game", "Exit to menu"};
+enum { IT_RESUME, IT_SAVE, IT_LOAD, IT_SHOT, IT_VOLUME, IT_OUTPUT, IT_ASPECT, IT_SCALE, IT_OSCAN, IT_CTRL, IT_CLEARHS, IT_RESET, IT_SAVE_EXIT, IT_EXIT, IT_N };
+static const char *s_items[IT_N] = {"Resume",   "Save state",  "Load state", "Screenshot", "Volume", "Audio output", "Picture",   "Scaling",
+                                    "Overscan", "Controllers", "Clear high scores", "Reset game", "Save & exit", "Exit to loader"};
+static bool s_can_shoot, s_can_save_exit;
 static bool s_clear_arm; /* Clear high scores chosen once: A again clears */
 #define CLEAR_ASK " Sure? Press A again to clear" /* fits the 32 columns */
 static int s_ss = -1; /* state_support(): -1 none, 0 not this game, 1 yes */
 static bool shown(int i)
 {
+    if (i == IT_SAVE_EXIT) return s_can_save_exit;
+    if (i == IT_SHOT) return s_can_shoot;
+    if (i == IT_OUTPUT) return audio_route_supported();
     if (i == IT_ASPECT || i == IT_SCALE || i == IT_OSCAN) return picture_present();
     if (i == IT_SAVE || i == IT_LOAD) return s_ss >= 0;
     if (i == IT_CTRL) return usb_info()->state != USB_ST_NOBLOCK; /* no tangLoader USB block (DOSPGA: its own USB host) */
@@ -83,8 +89,8 @@ static void build_list(void)
 #define OSD_MODE 0x901
 #define STRIP_ON 0x82
 #define BLANK 0x40 /* OSD v3: black outside the window (an empty slot) */
-enum { M_LIST, M_SLOTS, M_CONFIRM, M_CONT };
-enum { W_NONE, W_SCAN, W_PREVIEW, W_SAVE, W_LOAD, W_GAMEOPT };
+enum { M_LIST, M_SLOTS, M_CONFIRM };
+enum { W_NONE, W_SCAN, W_PREVIEW, W_SAVE, W_LOAD, W_GAMEOPT, W_SHOT };
 enum { AF_NONE, AF_LIST, AF_CLOSE };
 static int s_mode, s_work, s_after;
 static bool s_saving;      /* M_SLOTS: saving (else loading) */
@@ -150,8 +156,7 @@ static void render(void)
         char slot[16];
         if (s_slot == STATE_AUTO) snprintf(slot, sizeof slot, "Auto");
         else snprintf(slot, sizeof slot, "Slot %d", s_slot);
-        if (s_mode == M_CONT) snprintf(t, sizeof t, " Continue where you left off?");
-        else if (s_mode == M_CONFIRM) snprintf(t, sizeof t, " Save over %s?", slot);
+        if (s_mode == M_CONFIRM) snprintf(t, sizeof t, " Save over %s?", slot);
         else snprintf(t, sizeof t, " %s  \x11 %-6s \x10  %s", s_saving ? "Save" : "Load", slot,
                           s_slots[s_slot].used ? (age[0] ? age : "saved") : "empty");
         put(0, 0, t, A_TITLE, COLS);
@@ -159,8 +164,6 @@ static void render(void)
             put(1, 0, s_work == W_SAVE ? " Saving..." : " Loading...", A_NAME, COLS);
         else if (s_note[0])
             put(1, 0, s_note, A_NAME, COLS);
-        else if (s_mode == M_CONT)
-            put(1, 0, " A yes   B no (start over)", A_HELP, COLS);
         else if (s_mode == M_CONFIRM)
             put(1, 0, " A yes   B no", A_HELP, COLS);
         else
@@ -185,10 +188,11 @@ static void render(void)
             const char *v = o ? o->val[o->cur] : "?";
             int l = (int)strlen(v), pl = (7 - l) / 2;
             snprintf(t, sizeof t, "   %-17s< %*s%-*s >", o ? o->label : "?", pl + l, v, 7 - pl - l, "");
+        } else if (i == IT_OUTPUT) {
+            snprintf(t, sizeof t, "   Audio output  < %s >", audio_route_name(audio_route_get()));
         } else if (i == IT_VOLUME) {
-            int v = volume_get();
-            if (v) snprintf(t, sizeof t, "   Volume       < %2d  %+3d dB >", v, (v - 24) * 2);
-            else snprintf(t, sizeof t, "   Volume       < %2d   mute  >", v);
+            memcpy(t, "   ", 3);
+            volume_label(t + 3, sizeof t - 3);
         } else if (i == IT_ASPECT)
             snprintf(t, sizeof t, "   Picture      < %s  >", (p & PIC_WIDE) ? "Stretch" : (p & PIC_43) ? "  4:3  " : "  8:7  ");
         else if (i == IT_SCALE)
@@ -252,9 +256,10 @@ bool osd_open(const char *core, const char *rom)
     s_clear_arm = false;
     if (save_unsaved()) /* the last card write failed: said until one succeeds */
         snprintf(s_note, sizeof s_note, save_is_arcade() ? " High scores not saved" : " Game save not saved");
-    s_ss = state_support();
+    s_ss = state_capabilities(&s_can_shoot);
     uint32_t st = 0;
     coreopt_load(shell_cmd(SH_STATUS, 0, &st) ? (int)((st >> 24) & 0xFF) : -1); /* the core's own options, as set now */
+    s_can_save_exit = s_ss == 1 && rom[0];
     build_list();
     s_top = 0;
     s_blank_ok = shell_creg_r8(0x900) >= 3;
@@ -285,6 +290,7 @@ void osd_close(void)
 }
 
 bool osd_is_open(void) { return s_open; }
+bool osd_can_capture(void) { return s_open && s_mode == M_LIST && s_work == W_NONE; }
 void osd_forget(void)
 {
     s_open = false;
@@ -320,22 +326,12 @@ static void leave_slots(void)
     s_prev = 0xFFFF;
 }
 
-bool osd_open_continue(const char *core, const char *rom)
+void osd_save_exit_failed(void)
 {
-    if (!osd_open(core, rom)) return false;
-    if (s_ss != 1) return true;
-    s_mode = M_CONT;
-    s_slot = STATE_AUTO;
-    s_nopic = false;
-    state_grab_live();
-    shell_creg_w8(OSD_MODE, STRIP_ON);
-    s_work = W_SCAN;
-    render();
-    flush();
-    return true;
+    snprintf(s_note, sizeof s_note, " Save failed. Retry or exit.");
+    s_redraw = true;
 }
 
-bool osd_auto_save_wanted(void) { return s_ss == 1; }
 bool osd_has_work(void) { return s_open && s_work != W_NONE; }
 
 /* Outside the session: the card work osd_service asked for. */
@@ -350,7 +346,6 @@ void osd_work(const char *rom)
         if (s_mode == M_SLOTS && !s_saving && !s_slots[0].used) /* load: start on the newest used slot */
             for (int i = 1; i < STATE_SLOTS; i++)
                 if (s_slots[i].used && (!s_slots[s_slot].used || s_slots[i].time > s_slots[s_slot].time)) s_slot = i;
-        if (s_mode == M_CONT && !s_slots[STATE_AUTO].used) s_after = AF_CLOSE;
         if (ok) w = W_PREVIEW;
     }
     if (w == W_PREVIEW && s_mode == M_SLOTS && s_saving) w = W_NONE; /* saving: the game's own screen stays */
@@ -362,6 +357,10 @@ void osd_work(const char *rom)
         ok = state_save(rom, s_slot, msg, sizeof msg);
         snprintf(s_note, sizeof s_note, ok ? " Saved to slot %d" : " Save FAILED (see console)", s_slot);
         if (ok) s_after = AF_LIST;
+    }
+    if (w == W_SHOT) {
+        ok = state_save_screenshot(rom, msg, sizeof msg);
+        snprintf(s_note, sizeof s_note, " %.60s", msg);
     }
     if (w == W_GAMEOPT) { /* a per-game option changed: the ROM's options file */
         static char text[512];
@@ -383,7 +382,7 @@ void osd_work(const char *rom)
  * back (that is a slow write; the black is one register) */
 static bool blank_wanted(void)
 {
-    return s_blank_ok && ((s_mode == M_SLOTS && !s_saving) || s_mode == M_CONT) && (!s_slots[s_slot].used || s_nopic);
+    return s_blank_ok && (s_mode == M_SLOTS && !s_saving) && (!s_slots[s_slot].used || s_nopic);
 }
 
 /* steps: slot moves from Left/Right (one per counted press, presses made
@@ -392,7 +391,6 @@ static osd_action_t service_slots(uint16_t down, int steps)
 {
     if (s_after == AF_CLOSE) { /* loaded (or nothing to continue): back to the game */
         s_after = AF_NONE;
-        if (s_mode == M_CONT) state_put_live();
         shell_creg_w8(OSD_MODE, 0);
         s_blank = false;
         s_mode = M_LIST;
@@ -423,18 +421,13 @@ static osd_action_t service_slots(uint16_t down, int steps)
     } else if (down & (1 << USB_PAD_B)) {
         s_note[0] = 0;
         if (s_mode == M_CONFIRM) s_mode = M_SLOTS;
-        else if (s_mode == M_CONT) { /* start over: the game as launched */
-            leave_slots();
-            osd_close();
-            return OSD_NONE;
-        } else {
+        else {
             leave_slots();
             redraw = true;
         }
     } else if (down & ok) {
         s_note[0] = 0;
         if (s_mode == M_CONFIRM) s_mode = M_SLOTS, s_work = W_SAVE;
-        else if (s_mode == M_CONT) s_work = W_LOAD;
         else if (s_saving) {
             if (s_slots[s_slot].used) s_mode = M_CONFIRM;
             else s_work = W_SAVE;
@@ -452,6 +445,53 @@ static osd_action_t service_slots(uint16_t down, int steps)
         flush();
     }
     return s_work != W_NONE ? OSD_WORK : OSD_NONE;
+}
+
+#include "sd_save.inc"
+#include "check_ui.inc"
+static bool watching;
+static uint32_t watched_gen;
+bool osd_linux_boot(unsigned percent)
+{
+    char label[32];
+    s_mode=M_LIST;
+    for(int i=0;i<ROWS;i++) put(i,0,"",A_BODY,COLS);
+    put(0,0," Linux",A_TITLE,COLS);
+    if(percent>=100) snprintf(label,sizeof label," Loading and checking Linux");
+    else snprintf(label,sizeof label," Verifying boot file  %3u%%",percent);
+    put(5,0,label,A_NAME,COLS);
+    put(7,0," Please wait",A_BODY,COLS);
+    return flush() && shell_cmd(SH_CORE_CTRL,CTRL_SHOW|1,NULL);
+}
+void osd_sd_watch(void)
+{
+    watched_gen=ops_generation();
+    watching=true;
+}
+static bool watched(void) { return lease_attachable() || (watching && watched_gen==ops_generation()); }
+bool osd_sd_active(void)
+{
+    if (!watched()) sd_job.phase=SD_OFF;
+    return sd_job.phase!=SD_OFF;
+}
+osd_action_t osd_sd_tick(osd_action_t act)
+{
+    if (!watched()) return act;
+    if (sd_job.stalled && lease_checking()) {
+        check_tick();
+        if (!sd_job.stalled) return OSD_NONE;
+    }
+    if (sd_job.phase!=SD_OFF) return sd_poll();
+    if (lease_checking())return check_tick();
+    if (act!=OSD_EXIT && act!=OSD_RESET && act!=OSD_SAVE_EXIT) return act;
+    // This build only issues A3. Never infer a read-only session from
+    // an absent register. A future A5 issuer must persist its intent first.
+    if (!lease_active()) {
+        if (s_open) osd_close();
+        return act;
+    }
+    sd_start(act);
+    return OSD_NONE;
 }
 
 osd_action_t osd_service(bool hotkey_again)
@@ -478,7 +518,7 @@ osd_action_t osd_service(bool hotkey_again)
         return service_slots(d, steps);
     }
     if (pads_is_open()) {
-        bool rd = pads_service(held, pr[0] | pr[1] << 8);
+        bool rd = pads_service(held, pr[0] | pr[1] << 8, esp_timer_get_time());
         if (!pads_is_open()) s_prev = 0xFFFF, rd = true; /* back to the list: wait for new presses */
         if (rd) {
             render();
@@ -497,7 +537,8 @@ osd_action_t osd_service(bool hotkey_again)
         down |= held & dirs;
         s_rep = now + 120000;
     }
-    bool redraw = false;
+    bool redraw = s_redraw;
+    s_redraw = false;
     osd_action_t act = OSD_NONE;
     /* quick taps between two polls each count (fabric press counts) */
     int n_up = usb_press_n(pr, USB_PAD_UP), n_dn = usb_press_n(pr, USB_PAD_DOWN);
@@ -545,6 +586,11 @@ osd_action_t osd_service(bool hotkey_again)
         redraw = true;
         down &= ~chg;
     }
+    if (it == IT_OUTPUT && (down & chg)) {
+        audio_route_set(1 + (audio_route_get() - 1 + ((down & (1 << USB_PAD_LEFT)) ? 2 : 1)) % 3);
+        redraw = true;
+        down &= ~chg;
+    }
     if (it == IT_VOLUME && (down & ((1 << USB_PAD_LEFT) | (1 << USB_PAD_RIGHT)))) {
         int v = volume_get() + ((down & (1 << USB_PAD_RIGHT)) ? (n_r > 1 ? n_r : 1) : -(n_l > 1 ? n_l : 1));
         if (v < 0) v = 0;
@@ -557,7 +603,8 @@ osd_action_t osd_service(bool hotkey_again)
         osd_close();
         return OSD_NONE;
     }
-    if (down & ((1 << USB_PAD_A) | (1 << USB_PAD_START))) {
+    if ((down & ((1 << USB_PAD_A) | (1 << USB_PAD_START))) ||
+        (it == IT_CTRL && (down & (1 << USB_PAD_RIGHT)))) {
         switch (it) {
         case IT_RESUME: osd_close(); return OSD_NONE;
         case IT_CTRL:
@@ -578,20 +625,27 @@ osd_action_t osd_service(bool hotkey_again)
                 redraw = true;
             }
             break;
+        case IT_SHOT:
+            snprintf(s_note, sizeof s_note, " Saving screenshot...");
+            render();
+            flush();
+            s_work = W_SHOT;
+            return OSD_WORK;
         case IT_RESET: act = OSD_RESET; break;
+        case IT_SAVE_EXIT: act = OSD_SAVE_EXIT; break;
         case IT_EXIT: act = OSD_EXIT; break;
         default: break;
         }
     }
-    if (act == OSD_EXIT && s_ss == 1) {
+    if (act == OSD_SAVE_EXIT) {
         /* keep the game paused for the automatic state; the menu core replaces it next */
         snprintf(s_note, sizeof s_note, " Saving where you are...");
         render();
         flush();
-        s_open = false;
         return act;
     }
     if (act != OSD_NONE) {
+        if (watched() && (act==OSD_RESET || act==OSD_EXIT)) return act;
         osd_close();
         return act;
     }

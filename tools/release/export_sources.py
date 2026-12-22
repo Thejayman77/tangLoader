@@ -6,6 +6,7 @@ No refs are created or pushed. This is not license clearance or a release pack.
 Usage: export_sources.py --workspace PATH --policy FILE --out NEW_DIRECTORY
 """
 import argparse
+import fnmatch
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -18,6 +19,10 @@ def git(repo, *args):
 
 def excluded(path, rules):
     for rule in rules:
+        if 'glob' in rule:  # fnmatch pattern on the whole path, e.g. CHECKPOINT*.md
+            if fnmatch.fnmatchcase(path, rule['glob']):
+                return rule['reason']
+            continue
         match = rule['path']
         if path == match or (match.endswith('/') and path.startswith(match)):
             return rule['reason']

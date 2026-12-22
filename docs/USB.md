@@ -1,7 +1,19 @@
 # tangLoader USB input block
 
+## DOSPGA gamepad menu and exit
+
+Jay confirmed the gamepad can open the DOS menu and return to the
+loader (December 17, 2026). Use the pad in the loader first. The S3
+remembers the player 1 pad setup and programs the DOSPGA pad block
+when the core loads. DOSPGA runs its own USB host. The block provides
+menu navigation as well as the DOS joystick port. See main/usb.c
+(dpad_remember and dpad_program), commits b1b7697 and 8bd9eae, and
+JSJ-DOSPGA-1.0/gowin/rtl/gw_dos_pad.v.
+
+## Hardware
+
 One USB port on the FPGA (DOSPGA rig: D+ pin 27, D- pin 28, 22-33 ohm series,
-22k pulldowns). Full speed and low speed. Hubs are not supported yet.
+22k pulldowns). Full speed and low speed. One full-speed hub is supported. See the hub limits below.
 
 ## Split
 
@@ -265,7 +277,25 @@ In the main menu (Settings > Controllers on the home screen) and in the in-game 
   choosing use the pad's current layout (or keyboard, web, S1/S2). A on a row:
   press the new control (hold any 2 s: nothing). "Learn all, one by one":
   every row in turn, hold any 2 s to skip, no time limit, saved at the end.
-  "Automatic layout": back to the descriptor's map. B on another device
+  Editing a single row exchanges two occupied assignments in one save.
+  An empty row can take a button from a non-navigation action. The old
+  row becomes blank. To free a direction, A or B, reassign it first.
+  Learn all asks again on duplicates.
+- Recovery without A or Start — press Right to open Controllers from
+  Settings. Highlight **Reset P1** (or the desired player) and hold
+  Right for three seconds. Releasing early cancels the countdown.
+  This saves the device's original directions, A and B only. Other
+  actions, including Start and Select, are free to assign. The loader's
+  **Set up a pad** table also offers **Reset to basics**. In-game
+  **Automatic layout** continues to restore only the selected alternate.
+  An inherited layout stays protected.
+- Web recovery — return to the loader and close Controllers. Under
+  **Board > Controllers**, confirm **Reset to basics**. This applies
+  the same six controls to the primary map for this model and interface,
+  preserving player assignments and alternate layouts. Reports are a wrapping
+  counter across USB inputs. A steady count alone cannot tell whether
+  a pad is idle or disconnected from its receiver.
+- B on another device
   cancels a press. While learning, the pad's map is empty (it drives
   nothing). Saved per model and interface in NVS (`mVVVVPPPPI`) as the slot
   map, used instead of the descriptor's map. `*` after a name = set up.

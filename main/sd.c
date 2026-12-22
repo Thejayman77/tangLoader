@@ -1,4 +1,7 @@
+#include "lease.h"
+#include "journal.h"
 #include "sd.h"
+#include "extent.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -58,6 +61,7 @@ static int xfer(uint8_t out)
 /* Send a command frame and return R1 (or -1). */
 static int sd_cmd(uint8_t cmd, uint32_t arg, uint8_t crc)
 {
+    if (shell_sd_accel()) return shell_sd_cmd(cmd, arg, crc);
     if (xfer(0xFF) < 0) return -1;
     uint8_t f[6] = {0x40 | cmd, arg >> 24, arg >> 16, arg >> 8, arg, crc};
     for (int i = 0; i < 6; i++)
@@ -172,6 +176,15 @@ bool sd_read(uint32_t lba, uint8_t *buf)
 }
 static bool card_read(uint32_t lba, uint8_t *buf)
 {
+    if (shell_sd_accel()) {
+        int r1 = -1;
+        uint32_t resp = 0;
+        if (shell_sd_read_block(addr(lba), buf, &r1, &resp)) return true;
+        if (r1 != 0) printf("sd: CMD17 lba %lu R1 %d\n", (unsigned long)lba, r1);
+        else printf("sd: block read lba %lu failed (token 0x%02lX)\n", (unsigned long)lba,
+                    (unsigned long)((resp >> 16) & 0xFF));
+        return false;
+    }
     int r = sd_cmd(17, addr(lba), 0xFF);
     if (r != 0) {
         printf("sd: CMD17 lba %lu R1 %d\n", (unsigned long)lba, r);
@@ -199,6 +212,7 @@ static bool wait_not_busy(int ms)
 
 bool sd_write(uint32_t lba, const uint8_t *buf)
 {
+    if(lease_active() || journal_pending())return false;
     static uint8_t chk[512];
     if (shell_version() < 4) return false;
     for (int attempt = 0; attempt < 3; attempt++) {
@@ -230,6 +244,7 @@ bool sd_write(uint32_t lba, const uint8_t *buf)
  * No read-back: the data never crossed JTAG. */
 bool sd_write_buf(uint32_t lba)
 {
+    if(lease_active() || journal_pending())return false;
     if (shell_version() < 4) return false;
     sc_drop(lba);
     for (int attempt = 0; attempt < 3; attempt++) {
@@ -257,6 +272,13 @@ bool sd_stream(uint32_t lba, uint32_t count, uint32_t rom_addr)
         return false;
     }
     bool ok = true;
+    if (shell_sd_accel()) { /* blocks run in batches next to the FPGA */
+        uint32_t resp = 0;
+        int done = shell_cmd_repeat(SH_SD_RDBLK, 1, (int)count, &resp);
+        ok = done == (int)count;
+        if (!ok) printf("sd: stream block %d failed (token 0x%02lX)\n", done, (unsigned long)((resp >> 16) & 0xFF));
+        count = 0; /* the loop below has nothing left */
+    }
     for (uint32_t i = 0; i < count && ok; i++) {
         uint32_t resp;
         ok = shell_cmd(SH_SD_RDBLK, 1, &resp);
@@ -268,4 +290,49 @@ bool sd_stream(uint32_t lba, uint32_t count, uint32_t rom_addr)
     int stop = sd_cmd(12, 0, 0xFF);
     bool ready = stop == 0 && wait_not_busy(1000);
     return ok && ready;
+}
+
+#include "extent_sd.inc"
+
+bool sd_native_read(uint32_t lba,uint8_t *buf)
+{
+    if(!s_info.ccs || !spi_cfg(0,s_div_fast))return false;
+    if(lba>=s_info.sectors || sd_cmd(17,lba,0xff)!=0) return false;
+    int token=0xff;
+    for(int i=0;i<4096 && token==0xff;i++) token=xfer(0xff);
+    uint8_t wire[2];
+    if(token!=0xfe || !read_bytes(buf,512) || !read_bytes(wire,2)) return false;
+    uint16_t crc=0;
+    for(int i=0;i<512;i++) {
+        crc^=(uint16_t)buf[i]<<8;
+        for(int j=0;j<8;j++) crc=(crc<<1)^((crc&0x8000)?0x1021:0);
+    }
+    return crc==(wire[0]<<8|wire[1]);
+}
+
+#include "portable.h"
+#include "manage.inc"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "writer.inc"
+#include "tools26.inc"
+
+// The installer refuses any intact ext4 superblock. Invalidate only the
+// sector containing its magic. No retries or card reinit after checking CID.
+bool sd_clear_linux_superblock(uint32_t base,uint32_t count,const uint8_t cid[16])
+{
+    static const uint8_t zero[512];
+    static uint8_t verify[512];
+    uint8_t actual[16];
+    if (!portable_extent(base,count) || (uint64_t)base+count>s_info.sectors ||
+        lease_dirty() || journal_pending() || shell_version()<4 ||
+        !shell_buf_write(0,zero,512) || !sd_extent_identity(actual) ||
+        memcmp(cid,actual,16) || !shell_buf_read(0,verify,512) ||
+        memcmp(verify,zero,512)) return false;
+    sc_clear();
+    if (sd_cmd(24,base+2,0xff)!=0) return false;
+    uint32_t response;
+    bool sent=shell_cmd(SH_SD_WRBLK,0,&response);
+    return wait_not_busy(1000) && sent && sd_native_read(base+2,verify) &&
+           !memcmp(verify,zero,512) && sd_extent_identity(actual) && !memcmp(cid,actual,16);
 }

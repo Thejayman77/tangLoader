@@ -37,8 +37,10 @@ The web page sizes art to fit 224 x 292 (a box comes out about 205 x 292).
 - Art loads when the cursor has rested 150 ms and Up/Down (pad) or S1 is not
   held (about 0.26 s per box, card to core). Moving the cursor turns the art off first, so a name never shows
   with another game's box.
-- A write from the web page (`rominfo_gen`) reloads the folder on the TV,
-  same file selected.
+- An index write increments `rominfo_gen` and prompts the TV to reload
+  the library or current folder, keeping the selected file. Bulk uploads
+  mark INFO artwork and thumbnails with `staged=1` to defer that refresh
+  to the index write. Manual uploads still notify the menu immediately.
 - `GET /api/menu` reports the last art load in `art`.
 - Whenever the menu (re)starts on a menu core, it turns the pictures and the
   art off first: an S3 restart leaves the core running with them on.
@@ -86,7 +88,12 @@ pixel) PASS.
   "WWF Wrestlemania (USA)" for No-Intro's "WrestleMania". The browser fetches these from raw.githubusercontent.com
   (CORS open), shrinks the art (stepwise halving), reduces it to 64 colors
   (median cut + 4 k-means passes) and writes `.ART` and `INDEX.TXT` through
-  `POST /api/card/file`. Index written after every ROM; Stop button.
+  `POST /api/card/file`. Auto-fill and Refresh save the index every eight
+  pending entries and at completion. Stop finishes the current game and
+  saves the remaining entries. A row error also triggers a save attempt
+  for completed entries. Closing the page abruptly or losing connectivity
+  can leave uploaded art without its latest index entry. Reopen the folder
+  to see what reached the card. Manual edits still save individually.
 - Systems libretro has no databases for (the page's `RI_MAME` table): the
   checksums and details come from a MAME software list (CC0-1.0) and the
   box art from a thumbnail repo in libretro's layout. CoCo, "Tandy - TRS-80
@@ -116,3 +123,19 @@ not in libretro's No-Intro copy (B9CF171F there): set by hand. Version 2 art:
 
 Data gaps are libretro's: e.g. no year for Hogan's Alley, Wild Gunman,
 1942 or Mike Tyson's Punch-Out!! under any entry.
+
+## V2 Auto-fill verification
+
+Run `node tools/rominfo_batch_test.js` and `python3 tools/rominfo_card_test.py`.
+The synthetic 1,000-ROM test with art produced 125 index writes and
+2,125 file uploads overall, down from 1,000 and 3,000 respectively.
+These counts do not measure TV input latency. A single ROM checksum
+still holds the card session for the full read.
+
+On V1, use a disposable folder with at least ten matchable ROMs lacking metadata. Compare
+the same initial folder and web requests before and after the S3 update.
+Record elapsed time, the longest delay moving through the TV menu, and
+web response times during checksums and index saves. Stop during the
+second batch, reopen the folder and verify completed names, thumbnails
+and TV selection. Check that Refresh preserves a manual name. Use a
+freshly reloaded web page after the update.

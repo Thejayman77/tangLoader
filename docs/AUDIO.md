@@ -41,3 +41,33 @@ or console: `POST /api/menu?key=left|right`, `menu left|right`.
   still works as extra attenuation.
 
 Later: rotary knob on the front panel (with the LCD front panel, much later).
+
+## Output selection
+
+Loader Settings and the web header save a single output preference on the controller.
+Speaker is the default. HDMI routes game audio to the display, and Both enables the
+speaker and display together. A compatible game also offers Audio output in its OSD.
+Older games keep their existing audio path. The menu core is silent.
+
+Build NES, Atari 2600, CoCo 2, Pac-Man, Dig Dug, Arkanoid or Galaga with
+`HDMI_AUDIO=1` to include output switching during play. The six mono cores
+added after NES use `tl_hdmi_inputs` with the existing raster latency and
+send post-volume PCM to both display channels. The packet sources under
+`fabric/video/hdmi` come from the NESTang copy of hdl-util/hdmi and carry
+the included MIT license. DOSPGA uses its existing I2S path. Register 0x802
+reads 0xA8 OR the active output mask (1 speaker, 2 HDMI, 3 both). Writing that mask
+selects the output. The controller checks the signature before writing. With seamless switching enabled (the default), the HDMI stream stays active in all three modes.
+Speaker mode sends silent samples to the display so switching outputs keeps the video timing and packet stream continuous.
+
+`POST /api/volume?output=HDMI` saves a preference. `GET /api/volume` includes
+`output` (saved choice), `routing` (running core supports selection), and
+`active_output` (last confirmed register value, empty until known).
+
+The web Board tab's **Seamless audio switching** checkbox selects how Speaker
+is sent to the display. Off uses plain DVI in Speaker mode; HDMI and Both
+always send HDMI with audio. All three output choices remain available.
+The controller saves the preference independently of the route. Register
+0x803 reads 0xD0 (seamless) or 0xD1 (DVI in Speaker); bit 0 is writable.
+Older cores keep their original behavior. POST /api/volume?seamless=0 or 1
+changes the preference. GET reports seamless, switchable (core capability)
+and active_seamless (1 on, 0 off, -1 unconfirmed).

@@ -1,19 +1,24 @@
 menu "tangLoader JTAG pins"
 
-    comment "Defaults (ESP32-S3) use ADC1-capable pins (GPIO1-10) so the line probe can measure voltage."
-    comment "Avoid strapping pins GPIO0/3/45/46, USB GPIO19/20, UART0 43/44, octal PSRAM 35-37."
+    comment "Direct JTAG (V1 wiring). Defaults use ADC1-capable pins so the line probe can measure voltage."
+    comment "ESP32-S3: GPIO4-7. Avoid strapping pins GPIO0/3/45/46, USB GPIO19/20, UART0 43/44, octal PSRAM 35-37."
+    comment "ESP32-P4-NANO: GPIO20-23 (header P1 pins 11, 13, 14, 7; ADC1 ch4-7). GPIO14-19 are the C6 SDIO."
 
     config TL_PIN_TCK
         int "TCK GPIO"
+        default 20 if IDF_TARGET_ESP32P4
         default 4
     config TL_PIN_TMS
         int "TMS GPIO"
+        default 21 if IDF_TARGET_ESP32P4
         default 5
     config TL_PIN_TDI
         int "TDI GPIO (MCU output -> FPGA TDI)"
+        default 22 if IDF_TARGET_ESP32P4
         default 6
     config TL_PIN_TDO
         int "TDO GPIO (FPGA TDO -> MCU input)"
+        default 23 if IDF_TARGET_ESP32P4
         default 7
 
     config TL_JTAG_HALF_PERIOD_US

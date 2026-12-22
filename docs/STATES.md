@@ -17,10 +17,11 @@ its docs/STATES.md section 11).
   newest slot. The picture above shows the selected slot's screen. A loads
   and the game carries on from there at once; B goes back (the game's own
   screen is put back).
-- **Exit to menu** writes the automatic state (slot "Auto") before leaving.
-- **Launching** a game that has an automatic state opens "Continue where you
-  left off?": A loads it, B starts the game fresh. The automatic state stays
-  until the next exit overwrites it.
+- **Save & exit** writes the resume point (slot "Auto") and returns to the loader.
+- **Exit to loader** keeps the previous resume point. Both exits flush changed cartridge saves.
+- In the TV library, select a game to choose **Play fresh** or one of its saved
+  slots before loading. Games without saves start immediately. **Continue** on
+  the loader home screen resumes the latest saved game.
 - Every mapper in the core has save states (the licensed North American
   set): NROM/UxROM/CNROM/AxROM (0, 2, 3, 7), MMC1 (1), MMC3 and its boards
   (4, 47, 118, 119, 206), MMC2 (9), MMC5 (5), CPROM (13), BxROM (34), GxROM

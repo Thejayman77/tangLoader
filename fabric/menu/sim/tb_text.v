@@ -74,6 +74,17 @@ module tb;
 
 	integer i, r, c, errs = 0, checked = 0, reg_px = 0, chk_frame = -1;
 	initial begin
+`ifdef MENU_CHARS_HEX
+		@(negedge clk);
+		if (dut.chr_mem[6*128+27] !== "t" || dut.att_mem[6*128+27] !== 11 ||
+		    dut.chr_mem[8*128+17] !== "W" || dut.att_mem[8*128+17] !== 15 ||
+		    dut.chr_mem[10*128+13] !== "C" || dut.att_mem[10*128+13] !== 7)
+			$fatal(1, "startup cells");
+		w((8*128+17)*2, 32); w((8*128+17)*2+1, 0);
+		@(negedge clk);
+		if (dut.chr_mem[8*128+17] !== 32 || dut.att_mem[8*128+17] !== 0)
+			$fatal(1, "controller takeover");
+`endif
 `ifdef NETLIST   // the synthesized netlist (Gowin prim_sim.v): every cell through the stream
 		for (r = 0; r < 64; r = r + 1) for (c = 0; c < 128; c = c + 1) begin
 			w((r * 128 + c) * 2, cch(r, c)); w((r * 128 + c) * 2 + 1, cat(r, c));

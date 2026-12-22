@@ -26,6 +26,8 @@ static int fails;
 /* ---- the simulated pad (slot 0) and its fabric map */
 static uint8_t fabric[64], orig[64];
 static usb_save_t save_r = USB_SAVE_OK, lay_r = USB_SAVE_OK;
+static int64_t now;
+static int resets;
 static int ctl = 0, n_learned = 0, layout = PADLAYOUT_DEFAULT;
 bool usb_slot_get(int slot, usb_slot_t *o)
 {
@@ -46,7 +48,17 @@ usb_save_t usb_setup_save(int slot, const uint8_t *map64)
     if (save_r == USB_SAVE_OK) memcpy(fabric, map64, 64);
     return save_r;
 }
-usb_save_t usb_setup_forget(int slot) { return USB_SAVE_OK; }
+usb_save_t usb_setup_basics(int slot) {
+    resets++;
+    uint8_t basic[64] = {0};
+    memcpy(basic, orig, 24);
+    return usb_setup_save(slot, basic);
+}
+usb_save_t usb_setup_forget(int slot) {
+    resets++;
+    if (save_r == USB_SAVE_OK) memcpy(fabric, orig, 64);
+    return save_r;
+}
 usb_save_t usb_core_layout_new(int slot)
 {
     if (lay_r != USB_SAVE_FAILED) layout = PADLAYOUT_CORE;
@@ -63,7 +75,7 @@ bool usb_read_map(int slot, uint8_t *map64) { memcpy(map64, fabric, 64); return 
 int usb_learn(int slot, const uint8_t *base, const uint8_t *cur, bool loose, uint8_t *e)
 {
     if (!ctl) return 0;
-    if (e) e[0] = 0x81, e[1] = 0, e[2] = (uint8_t)(n_learned++ & 7), e[3] = 0;
+    if (e) e[0] = 0x81 + n_learned / 8, e[1] = 0, e[2] = (uint8_t)(n_learned++ & 7), e[3] = 0;
     return 1;
 }
 void usb_describe(int slot, const uint8_t *e, char *out, size_t n)
@@ -91,13 +103,13 @@ void state_core_name(int core, char *out, size_t n) { snprintf(out, n, "CoCo 2")
 /* ---- driving the screen */
 static void press(uint16_t bit)
 {
-    pads_service(0, 0);
-    pads_service(bit, bit);
-    pads_service(0, 0);
+    pads_service(0, 0, now);
+    pads_service(bit, bit, now);
+    pads_service(0, 0, now);
 }
 static void idle(int n)
 {
-    for (int i = 0; i < n; i++) pads_service(0, 0);
+    for (int i = 0; i < n; i++) pads_service(0, 0, now);
 }
 /* one control: pressed (seen), then let go */
 static void control(void)
@@ -186,8 +198,126 @@ static void run(const char *name, bool in_game, bool all, usb_save_t r)
     printf("  %s done\n", name);
 }
 
+static void remap_tests(void)
+{
+    for (int i = 0; i < 16; i++) {
+        orig[i * 4] = 0x81 + i / 8;
+        orig[i * 4 + 1] = orig[i * 4 + 3] = 0;
+        orig[i * 4 + 2] = i % 8;
+    }
+    layout = PADLAYOUT_DEFAULT;
+    for (int i = 0; i < 15; ++i) {
+        /* X/Y and Start/Select have different ask order from their USB bits. */
+        const int bits[] = {0,1,2,3,4,5,6,7,10,11,8,9,12,13,14};
+        int src = bits[i], other = bits[(i+1)%15];
+        memcpy(fabric, orig, 64);
+        save_r = USB_SAVE_OK;
+        to_table(false);
+        for (int j = 0; j <= i; ++j) press(BIT(USB_PAD_DOWN));
+        press(BIT(USB_PAD_A));
+        n_learned = other;
+        control();
+        uint8_t want[64];
+        memcpy(want, orig, 64);
+        memcpy(want + src*4, orig + other*4, 4);
+        memcpy(want + other*4, orig + src*4, 4);
+        CHECK(!memcmp(fabric, want, 64) && shows("Swapped"), "single edit swaps exactly two assignments");
+        pads_close();
+    }
+    memcpy(fabric, orig, 64);
+    to_table(false);
+    press(BIT(USB_PAD_A));
+    n_learned = 0;
+    control();
+    n_learned = 0;
+    control();
+    CHECK(shows("Already used by Up") && shows("Press:  Down"), "Learn all retries a duplicate");
+    press(BIT(USB_PAD_B));
+    CHECK(!memcmp(fabric, orig, 64), "cancelling a duplicate restores the live layout");
+    pads_close();
+
+    /* An unassigned row must not steal the only confirm button. */
+    memset(fabric + USB_PAD_X*4, 0, 4);
+    to_table(false);
+    for (int i=0;i<7;i++) press(BIT(USB_PAD_DOWN));
+    press(BIT(USB_PAD_A));
+    n_learned = USB_PAD_A;
+    control();
+    CHECK(shows("Remap A first"), "empty X cannot take A");
+    press(BIT(USB_PAD_B));
+    CHECK(!memcmp(fabric+USB_PAD_A*4, orig+USB_PAD_A*4, 4), "A remains assigned");
+    pads_close();
+    memcpy(fabric, orig, 64);
+    /* Start with X blank. Take Y's button, then move the left shoulder
+     * to the now empty Y. No extra unbind step or duplicate owner. */
+    memset(fabric + USB_PAD_X*4, 0, 4);
+    to_table(false);
+    for (int i=0;i<7;i++) press(BIT(USB_PAD_DOWN));
+    press(BIT(USB_PAD_A));
+    n_learned = USB_PAD_Y;
+    control();
+    CHECK(shows("Set X, cleared Y") && !memcmp(fabric+24, orig+28, 4) && !fabric[28], "X takes Y");
+    press(BIT(USB_PAD_DOWN));
+    press(BIT(USB_PAD_A));
+    n_learned = USB_PAD_L;
+    control();
+    CHECK(shows("Set Y, cleared L shoulder") && !memcmp(fabric+28, orig+32, 4) && !fabric[32],
+          "Y takes left shoulder");
+    press(BIT(USB_PAD_UP));
+    press(BIT(USB_PAD_A));
+    n_learned = USB_PAD_L;
+    control();
+    CHECK(!memcmp(fabric+24,orig+32,4) && !memcmp(fabric+28,orig+28,4), "X swaps with Y after move");
+    pads_close();
+    memcpy(fabric,orig,64);
+    /* Both buttons are Back. Only the D-pad is available. */
+    memcpy(fabric+16, fabric+20, 4);
+    pads_open(false);
+    idle(2);
+    press(BIT(USB_PAD_DOWN)); press(BIT(USB_PAD_DOWN));
+    press(BIT(USB_PAD_DOWN));
+    CHECK(shows("Reset P1: hold Right 3s") && shows("Keeps directions and A/B only"),
+          "directions alone reach reset in Controllers");
+    uint16_t r = BIT(USB_PAD_RIGHT);
+    pads_service(r,r,now);
+    pads_service(r,0,now+=2999999);
+    CHECK(!resets && shows("Keep holding Right... 1"), "no early reset");
+    idle(2);
+    pads_service(r,r,++now);
+    pads_service(r,0,now+=1000000);
+    CHECK(!resets && shows("Keep holding Right... 2"), "release cancels");
+    pads_service(r,0,now+=2000000);
+    pads_service(r,0,now+=4000000);
+    uint8_t basic[64]={0};
+    memcpy(basic,orig,24);
+    CHECK(resets==1 && !memcmp(fabric,basic,64), "three seconds restores only navigation once");
+    pads_close();
+    layout=PADLAYOUT_DEFAULT;
+    to_table(true);
+    for (int i=0;i<3;i++) press(BIT(USB_PAD_UP));
+    pads_service(r,r,now);
+    pads_service(r,0,now+=4000000);
+    CHECK(resets==1 && !shows("Reset P1"), "inherited mapping protected from in-game reset");
+    pads_close();
+    layout=PADLAYOUT_CORE;
+    to_table(true);
+    for(int i=0;i<3;i++) press(BIT(USB_PAD_UP));
+    pads_service(r,r,now);
+    pads_service(r,0,now+=3000000);
+    CHECK(resets==2 && !memcmp(fabric,orig,64), "alternate still restores its automatic mapping");
+    pads_close();
+    layout=PADLAYOUT_DEFAULT;
+    to_table(false);
+    press(BIT(USB_PAD_UP)); press(BIT(USB_PAD_UP));
+    CHECK(shows("Reset to basics"), "table reset labeled");
+    press(BIT(USB_PAD_A));
+    CHECK(resets==3 && !memcmp(fabric,basic,64), "table reset matches direct reset");
+    pads_close();
+}
+
 int main(void)
 {
+    remap_tests();
     run("one row, save fails", false, false, USB_SAVE_FAILED);
     run("learn all, save fails", false, true, USB_SAVE_FAILED);
     run("one row, saved", false, false, USB_SAVE_OK);

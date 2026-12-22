@@ -10,6 +10,8 @@ typedef enum { FR_OK = 0, FR_DISK_ERR, FR_INT_ERR, FR_NOT_READY, FR_NO_FILE, FR_
 #define AM_DIR 0x10
 #define FA_READ 0x01
 #define FA_WRITE 0x02
+#define FA_CREATE_NEW 0x04
+#define f_tell(f) ((FSIZE_t)0)
 #define FA_CREATE_ALWAYS 0x08
 typedef struct { DWORD csize, database; } FATFS;
 typedef struct { int at; char path[260]; } FF_DIR;

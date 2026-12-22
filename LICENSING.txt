@@ -13,8 +13,8 @@ fonts, data, firmware and other assets retain their original authorship
 and license terms; this declaration does not relicense them or establish
 permission for assets whose provenance is unresolved. See component
 headers and provenance/license/notice files. Retain those notices when
-redistributing. A license inventory and binary release notices are being
-completed before the coordinated public release.
+redistributing. The release pack includes
+component notices in notices/ and source archives in sources/.
 
 This software is distributed without any warranty; see LICENSE.
 

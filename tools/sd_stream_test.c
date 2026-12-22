@@ -9,6 +9,11 @@ static int64_t test_time(void) { return now_us += 100000; }
 #define esp_timer_get_time test_time
 #include "../main/sd.c"
 static int transfers, mode;
+/* direct JTAG: no accelerated paths (the plain sd.c sequences are tested) */
+bool shell_sd_accel(void) { return false; }
+int shell_sd_cmd(uint8_t cmd, uint32_t arg, uint8_t crc) { (void)cmd; (void)arg; (void)crc; assert(0); return -1; }
+bool shell_sd_read_block(uint32_t a, uint8_t *b, int *r1, uint32_t *r) { (void)a; (void)b; (void)r1; (void)r; assert(0); return false; }
+int shell_cmd_repeat(uint8_t op, uint32_t arg, int n, uint32_t *r) { (void)op; (void)arg; (void)n; (void)r; assert(0); return 0; }
 bool shell_cmd(uint8_t op, uint32_t arg, uint32_t *resp)
 {
     (void)arg;

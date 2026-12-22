@@ -1,5 +1,5 @@
 {
-  "status": "Notice inventory for the recorded S3 and BL616 candidate dependency scope; preserve with binaries",
+  "status": "S3 and BL616 dependency notices for tangLoader V2.0.0",
   "idf_commit": "7101770dc6db2667b3c477cc31365dd1acd6db4e",
   "bouffalo_sdk_commit": "6ebf1d053287e0417bb37e2322dfda9665febf86",
   "notices": [
@@ -463,6 +463,12 @@
       "source_url": "https://raw.githubusercontent.com/apache/nuttx/nuttx-12.0.0/NOTICE",
       "notice": "nuttx-project-NOTICE.txt",
       "sha256": "f280fc32b68c831fd6847bbecf01a45c1bd8e907d719bc7c68a4f94ce25eeeda"
+    },
+    {
+      "package": "espressif/usb 1.6.1",
+      "source_path": "managed_components/espressif__usb/LICENSE",
+      "notice": "esp-usb.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
     }
   ],
   "remaining": [

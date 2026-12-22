@@ -17,6 +17,9 @@ cd $BUILD
 } > menu.sdc
 printf '`define MENU_FONT_HEX "%s"\n' "$ROOT/fabric/osd/font8x16.hex" > defines.v
 printf '`define MENU_FONT12_HEX "%s"\n' "$ROOT/fabric/osd/font12x24.hex" >> defines.v
+python3 "$ROOT/fabric/menu/startup.py" "$BUILD"
+printf '`define MENU_CHARS_HEX "%s"\n' "$BUILD/startup_chars.hex" >> defines.v
+printf '`define MENU_ATTRS_HEX "%s"\n' "$BUILD/startup_attrs.hex" >> defines.v
 export DYLD_LIBRARY_PATH=$IDE/lib DYLD_FRAMEWORK_PATH=$IDE/lib
 $IDE/bin/gw_sh $ROOT/fabric/menu/menu.tcl $ROOT $BUILD > gw_sh.log 2>&1 || true
 grep -E '^(ERROR|WARN)' gw_sh.log || true

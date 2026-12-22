@@ -1,3 +1,7 @@
+#include "startup.h"
+#include "lease.h"
+#include "linux_upgrade.h"
+#include "journal.h"
 /* tangLoader firmware: Tang Nano 20K core manager on an ESP32-S3 (was ESP32-C3).
  *
  * The JTAG lines are shared with the Nano 20K's BL616. In standalone use the
@@ -30,6 +34,8 @@
 #include "cardfs.h"
 #include "esp_console.h"
 #include "esp_ota_ops.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
 #include "gowin.h"
@@ -39,6 +45,7 @@
 #include "net.h"
 #include "nvs_flash.h"
 #include "ops.h"
+#include "link.h"
 #include "sd.h"
 #include "shell.h"
 #include "storage.h"
@@ -68,6 +75,24 @@ static bool arg_id(int argc, char **argv, int idx, int *id)
 }
 
 static void report(bool ok, const char *msg) { printf("%s%s\n", ok ? "" : "FAILED: ", msg); }
+
+static int cmd_link(int argc, char **argv)
+{
+    if (argc > 1) {
+        link_mode_t m;
+        if (!link_mode_parse(argv[1], &m)) {
+            printf("usage: jtagmode [auto | direct | usb]\n");
+            return 1;
+        }
+        printf(link_set_mode(m) ? "JTAG path mode %s saved; applies after a restart\n" : "could not save %s\n", argv[1]);
+        return 0;
+    }
+    link_status_t st;
+    link_status(&st);
+    printf("JTAG path: %s (mode %s, saved %s)\n  %s\n  %s\nevents:\n%s", st.active, link_mode_name(st.mode),
+           link_mode_name(link_mode()), st.state, st.reason, link_events());
+    return 0;
+}
 
 static int cmd_probe(int argc, char **argv)
 {
@@ -571,6 +596,8 @@ static int cmd_usb(int argc, char **argv)
     return 0;
 }
 
+startup_t startup;
+
 void app_main(void)
 {
     jtag_release(); /* never drive the shared lines until asked */
@@ -593,8 +620,13 @@ void app_main(void)
     esp_console_repl_config_t rc = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
     rc.prompt = "tl>";
     rc.task_stack_size = 8192;
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG /* S3: the built-in USB Serial/JTAG port */
     esp_console_dev_usb_serial_jtag_config_t hw = ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
     esp_err_t ce = esp_console_new_repl_usb_serial_jtag(&hw, &rc, &repl);
+#else /* P4 board: the USB-C port's UART bridge */
+    esp_console_dev_uart_config_t hw = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
+    esp_err_t ce = esp_console_new_repl_uart(&hw, &rc, &repl);
+#endif
     if (ce != ESP_OK) {
         repl = NULL;
         printf("console: could not start (%s; internal RAM free %u, largest block %u): running without it\n", esp_err_to_name(ce),
@@ -602,26 +634,37 @@ void app_main(void)
     }
 
     ops_init();
-    storage_init();
+    /* Start the transport only after reading both records. */ /* JTAG path: direct wires or the Nano's USB bridge (link.h) */
+    extern void sd_jobs_init(bool);
+    bool mounted=storage_init();
+    startup.storage_ready = mounted;
+    lease_boot(mounted);
+    sd_jobs_init(mounted);
+    linux_upgrade_boot(mounted && !journal_pending() && !lease_active());
+    link_init();
     net_init();
     web_start();
     ops_probe(true);
     volume_init();
     menu_init();
-    /* A firmware update boots once on trial: reaching here (storage, network,
-     * web server and menu task up) marks it good; a crash before this point
-     * makes the bootloader return to the previous image. */
+    /* Confirm a trial only after the selected transport initialized and the
+     * menu has completed a poll. A disconnected FPGA is allowed. Leave a
+     * failed trial online for diagnosis until the operator restarts it. */
     esp_ota_img_states_t ota_st;
     const esp_partition_t *run = esp_ota_get_running_partition();
     if (run && esp_ota_get_state_partition(run, &ota_st) == ESP_OK && ota_st == ESP_OTA_IMG_PENDING_VERIFY) {
-        esp_ota_mark_app_valid_cancel_rollback();
-        printf("firmware: new image on %s confirmed\n", run->label);
+        for (int i = 0; i < 150 && !startup_healthy(&startup); ++i)
+            vTaskDelay(pdMS_TO_TICKS(100));
+        if (startup_healthy(&startup) && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK)
+            printf("firmware: new image on %s confirmed\n", run->label);
+        else
+            printf("firmware: trial unconfirmed; check /api/diagnostics?startup=1 before reboot\n");
     }
     printf("ram: internal free %u, largest block %u after start-up\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 
 
-    if (!repl) return;
+    if (!repl || !startup.menu_created) return;
     const esp_console_cmd_t cmds[] = {
         {.command = "ram", .help = "internal RAM and PSRAM: free, minimum free, largest block", .func = cmd_ram},
         {.command = "wifi", .help = "wifi [<ssid> <password>]: status / set credentials", .func = cmd_wifi},
@@ -632,6 +675,7 @@ void app_main(void)
         {.command = "erase", .help = "blank the FPGA (SRAM erase); the menu task recovers by loading core 0", .func = cmd_erase},
         {.command = "delete", .help = "delete <id>: remove a stored core", .func = cmd_delete},
         {.command = "probe", .help = "passive driven/hi-Z check of the JTAG lines", .func = cmd_probe},
+        {.command = "jtagmode", .help = "jtagmode [auto | direct | usb]: JTAG path in use / saved setting (applies on restart)", .func = cmd_link},
         {.command = "idcode", .help = "read FPGA IDCODE", .func = cmd_idcode},
         {.command = "status", .help = "FPGA status register and usercode", .func = cmd_status},
         {.command = "speed", .help = "speed [n | spi kHz]: bitstream bit-bang delay, or SPI TCK in kHz (spi 0 = bit-bang)", .func = cmd_speed},

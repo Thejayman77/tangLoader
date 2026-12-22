@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include "ops.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -27,6 +28,9 @@ bool card_shell_stress(int n, char *msg, size_t len); /* random buffer writes + 
  * the exact length at core register 0xB04 first), then check that
  * core_status has all of status_ok_mask set (docs/CORE_PROTOCOL.md,
  * "Loading a file"). */
+typedef struct { uint8_t key[32]; bool reinstall; } linux_approval;
+int card_setup_preview(linux_approval *request,char *msg,size_t n);
+bool card_setup_install(const linux_approval *request,char *msg,size_t n);
 bool card_launch(const char *path, uint32_t status_ok_mask, char *msg, size_t n);
 /* card_launch also streams the core's system ROMs (sysrom.h) first, and with
  * path "" launches a core that has them with no file (length 0). */
@@ -75,7 +79,9 @@ bool card_save_test(char *msg, size_t n); /* write/read-back/delete a scratch sa
 
 /* For other card users (state.c): one card session (ops session, shell check,
  * card init) around FatFs calls; writes only while enabled (shell v4). */
+bool card_begin_for(ops_user_t user, char *msg, size_t n);
 bool card_begin(char *msg, size_t n);
+bool card_importing(void);
 void card_end(void);
 void card_write_enable(bool on);
 const char *card_fr_str(int r);

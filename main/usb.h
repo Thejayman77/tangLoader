@@ -41,7 +41,7 @@ typedef struct {
     char log[1024];      /* recent enumeration log */
 } usb_info_t;
 
-bool usb_service(void);           /* attach / enumerate / detach; true when ready */
+bool usb_service(bool (*yield_ports)(void));           /* attach / enumerate / detach; true when ready */
 void usb_core_changed(void);      /* a core was loaded: the block restarted */
 const usb_info_t *usb_info(void);
 /* Persistent allowed roles per receiver VID:PID: 1 pad, 2 keyboard, 4 mouse, 7 all.
@@ -69,6 +69,7 @@ typedef struct {
 } usb_issue_t;
 int usb_issues(usb_issue_t *out, int max);  /* how many, at most 'max' */
 const char *usb_issue_text(int reason);     /* "all 4 USB input slots are in use", ... */
+bool usb_has_full_speed_keyboard(void);
 bool usb_has_control(void);                 /* a gamepad or keyboard has a poll slot (set up; input not measured) */
 /* Connected devices (not hubs), for the web page's receiver roles. */
 typedef struct {
@@ -90,6 +91,7 @@ int usb_slot_device(int slot, char *what, size_t n);    /* address, or -1 if the
  * saved per model (identical pads: plug order). */
 typedef struct {
     bool used, custom, can_setup;
+    uint8_t iface;   /* interface number within this device */
     uint8_t layout;  /* PADLAYOUT_AUTO, _DEFAULT or _CORE (padlayout.h): which one is in use */
     int16_t core;    /* the shell core id the pad was set up under (-1 unknown) */
     uint8_t kind; /* 1 gamepad, 2 keyboard */
@@ -105,6 +107,7 @@ bool usb_slot_map_write(int slot, const uint8_t *map64); /* this slot only, not 
  * pad's map could not be written (it gets the layout at the next launch). */
 typedef enum { USB_SAVE_FAILED = 0, USB_SAVE_OK, USB_SAVE_NOT_LIVE } usb_save_t;
 usb_save_t usb_setup_save(int slot, const uint8_t *map64); /* save + apply to the same model */
+usb_save_t usb_setup_basics(int slot); /* primary map only: directions, A and B */
 usb_save_t usb_setup_forget(int slot);    /* back to the descriptor's map (this core's own layout stays its own) */
 usb_save_t usb_core_layout_new(int slot); /* a layout for the running core only, from the one in use */
 usb_save_t usb_core_layout_drop(int slot); /* delete it: the default (or automatic) applies again */
@@ -121,3 +124,5 @@ static inline int usb_press_n(const uint8_t pr[6], int bit)
     int l = (pr[bit / 8] >> (bit % 8)) & 1;
     return c > l ? c : l;
 }
+
+int usb_drive_request(const uint8_t *,int,uint8_t *);

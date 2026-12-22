@@ -44,7 +44,7 @@ void rominfo_art_off(void);
  * named INFO (made if missing), through a temporary file. */
 bool rominfo_file_read(const char *path, bool (*out)(void *ctx, const uint8_t *d, size_t len), void *ctx, char *msg,
                        size_t n);
-bool rominfo_file_write(const char *path, const uint8_t *data, size_t len, char *msg, size_t n);
+bool rominfo_file_write(const char *path, const uint8_t *data, size_t len, bool staged_art, char *msg, size_t n);
 /* Upload a ROM: path = N:/ROMS/<DIR>/<NAME> (8.3 names; DIR is created).
  * Never replaces a file. The len bytes come from recv (returns bytes read,
  * <= 0 on error) and go to <DIR>/UPLOAD.TMP, renamed to NAME when complete,
@@ -54,7 +54,7 @@ bool rominfo_rom_upload(const char *path, size_t len, int (*recv)(void *ctx, uin
 /* CRC-32 of the whole file and without a 16-byte iNES header (= whole if none). */
 bool rominfo_crc(const char *path, uint32_t *size, uint32_t *crc, uint32_t *crc_nohdr, char *msg, size_t n);
 
-/* Bumped by every write or delete (the menu reloads the folder it shows). */
+/* Bumped on writes and deletes, except staged INFO art awaiting an index write. */
 uint32_t rominfo_gen(void);
 /* Bumped by every write or delete under N:/THEMES (the menu reloads its pictures). */
 uint32_t rominfo_theme_gen(void);
@@ -72,3 +72,6 @@ void rominfo_folders_drop(void);
  * partitions in one card session. Returns the game count, -1 on error. */
 struct library_s;
 int rominfo_library_build(struct library_s *l, char *msg, size_t n);
+bool dos_prepare(const char *path,const char *args,char *msg,size_t n);
+bool dos_installed(void);
+int dos_binary(const char *path);

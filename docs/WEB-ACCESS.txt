@@ -5,7 +5,13 @@ TLS. Do not expose it through router port forwarding. A local program with
 network access can still operate the device; the header below is not a
 password or authentication token.
 
-Use http://tangloader.local/ or http://<current-board-IPv4>/ (port 80).
+Use the active device name with .local or the current board IPv4 on port 80.
+S3 defaults to http://tangloader.local/. V2 P4 defaults to tangloader-p4-
+followed by the last six hex digits of the station MAC when available.
+Use Board > Network name to give each controller a distinct label. Save
+the name without .local, then restart the controller when convenient.
+The old name stays active until restart. Use the IP if discovery fails.
+The JSON state includes hostname and saved_hostname.
 Arbitrary DNS aliases and reverse-proxy Host names are rejected to reduce
 DNS-rebinding exposure. Host checking follows the station's current IPv4.
 A future setup AP must explicitly add its own interface address to this

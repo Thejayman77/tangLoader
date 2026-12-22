@@ -11,6 +11,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_littlefs.h"
+#include "esp_partition.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "esp_rom_crc.h"
@@ -92,14 +93,44 @@ static bool exists(const char *p)
     return stat(p, &st) == 0;
 }
 
+/* A new board has no filesystem. Never treat a mount failure as permission
+ * to erase a damaged installation, including its lease or SD journal. */
+static bool cores_erased(void)
+{
+    const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                                          ESP_PARTITION_SUBTYPE_ANY, LABEL);
+    if (!part || part->subtype != ESP_PARTITION_SUBTYPE_DATA_SPIFFS || part->encrypted || !part->size) return false;
+    uint8_t *buf = malloc(4096);
+    if (!buf) return false;
+    bool blank = true;
+    for (size_t offset = 0; blank && offset < part->size; offset += 4096) {
+        size_t n = part->size - offset;
+        if (n > 4096) n = 4096;
+        if (esp_partition_read(part, offset, buf, n) != ESP_OK) {
+            blank = false;
+            break;
+        }
+        for (size_t i = 0; i < n; i++) {
+            if (buf[i] != 0xff) { blank = false; break; }
+        }
+    }
+    free(buf);
+    return blank;
+}
+
 bool storage_init(void)
 {
     esp_vfs_littlefs_conf_t conf = {
         .base_path = BASE,
         .partition_label = LABEL,
-        .format_if_mount_failed = 1,
+        .format_if_mount_failed = 0,
     };
     esp_err_t e = esp_vfs_littlefs_register(&conf);
+    if (e == ESP_FAIL && cores_erased()) {
+        printf("storage: initializing empty cores partition\n");
+        e = esp_littlefs_format(LABEL);
+        if (e == ESP_OK) e = esp_vfs_littlefs_register(&conf);
+    }
     if (e != ESP_OK) {
         printf("storage: mount failed (%s)\n", esp_err_to_name(e));
         return false;
@@ -1024,3 +1055,11 @@ int storage_hwid(int id)
     return s_hw[id].crc == ch.data_crc32 ? s_hw[id].hw : -1;
 }
 
+
+bool storage_verify_menu(uint32_t crc,uint32_t uc)
+{
+    char path[64],err[96];
+    core_header_t h;
+    core_path(0,path,sizeof path);
+    return validate_file(path,&h,err,sizeof err) && h.data_crc32==crc && h.usercode==uc;
+}

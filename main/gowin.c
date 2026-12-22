@@ -1,10 +1,12 @@
 #include "gowin.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core_image.h"
 #include "storage.h"
+#include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -121,29 +123,79 @@ bool gw_erase_sram(void)
 
 /* Pre-pass: decompress everything and check length + CRC before the FPGA is
  * touched, so a damaged file never leaves the board unconfigured. */
-static bool core_check(int id)
+static bool core_check(int id, core_reader_t *r, const core_header_t *h, uint8_t *image)
 {
-    core_header_t h;
-    core_reader_t *r = core_open(id, &h);
-    if (!r) return false;
     uint32_t crc = 0, total = 0;
     const uint8_t *d;
     int n;
     while ((n = core_next(r, &d)) > 0) {
+        if ((uint32_t)n > h->data_len - total) break;
+        if (image) memcpy(image + total, d, n);
         crc = esp_rom_crc32_le(crc, d, n);
         total += n;
     }
     core_close(r);
-    if (n < 0 || total != h.data_len || crc != h.data_crc32) {
+    if (n != 0 || total != h->data_len || crc != h->data_crc32) {
         printf("load: core %d failed its integrity check (%lu/%lu bytes, crc 0x%08lX/0x%08lX)\n", id,
-               (unsigned long)total, (unsigned long)h.data_len, (unsigned long)crc,
-               (unsigned long)h.data_crc32);
+               (unsigned long)total, (unsigned long)h->data_len, (unsigned long)crc,
+               (unsigned long)h->data_crc32);
         return false;
     }
     return true;
 }
 
-bool gw_load_core(int id)
+/* Accessed under the loader's JTAG lock. Only the shipped menu is retained.
+ * Compare the header read from the actual file, independent of slot labels. */
+static struct {
+    uint8_t *bytes;
+    core_header_t header;
+    uint32_t generation;
+    int slot;
+} menu_cache;
+
+static void drop_menu_image(void)
+{
+    free(menu_cache.bytes);
+    menu_cache.bytes = NULL;
+}
+
+static bool prepare_image(int id, bool usb, core_header_t *h, uint8_t **out)
+{
+    uint32_t gen = storage_gen();
+    if (menu_cache.bytes && gen != menu_cache.generation) drop_menu_image();
+    core_reader_t *r = core_open(id, h);
+    if (!r) return false;
+    if (menu_cache.bytes && id == menu_cache.slot) {
+        if (!memcmp(h, &menu_cache.header, sizeof *h) &&
+            esp_rom_crc32_le(0, menu_cache.bytes, h->data_len) == h->data_crc32) {
+            core_close(r);
+            *out = menu_cache.bytes;
+            return true;
+        }
+        drop_menu_image();
+    }
+    bool menu = !strcmp(h->name, "tangLoader menu");
+    uint8_t *image = (usb || menu) ? heap_caps_malloc(h->data_len, MALLOC_CAP_SPIRAM) : NULL;
+    if (usb && !image && menu_cache.bytes) {
+        drop_menu_image();
+        image = heap_caps_malloc(h->data_len, MALLOC_CAP_SPIRAM);
+    }
+    if (!core_check(id, r, h, image)) {
+        free(image);
+        return false;
+    }
+    if (image && menu && storage_gen() == gen) {
+        drop_menu_image();
+        menu_cache.bytes = image;
+        menu_cache.header = *h;
+        menu_cache.generation = gen;
+        menu_cache.slot = id;
+    }
+    *out = image;
+    return true;
+}
+
+bool gw_load_core(int id, bool usb)
 {
     core_header_t h;
     if (!storage_header(id, &h)) {
@@ -153,22 +205,35 @@ bool gw_load_core(int id)
     printf("load: core %d '%s' %lu bytes, checksum 0x%04lX usercode 0x%08lX\n", id, h.name,
            (unsigned long)h.data_len, (unsigned long)h.checksum, (unsigned long)h.usercode);
     int64_t tc = esp_timer_get_time();
-    if (!core_check(id)) return false;
+    /* Both transports can stream the verified menu from PSRAM. */
+    uint8_t *image;
+    if (!prepare_image(id, usb, &h, &image)) return false;
+    uint8_t *temporary = image == menu_cache.bytes ? NULL : image;
+    core_reader_t *r = NULL;
 
     uint32_t idc = gw_idcode();
     if (idc != GW2AR18_IDCODE || (h.idcode && h.idcode != idc)) {
         printf("load: IDCODE 0x%08lX does not match (image 0x%08lX)\n", (unsigned long)idc,
                (unsigned long)h.idcode);
+        free(temporary);
         return false;
     }
 
-    core_reader_t *r = core_open(id, &h);
-    if (!r) return false;
+    if (!image) {
+        core_header_t reopened;
+        r = core_open(id, &reopened);
+        if (!r) return false;
+        if (memcmp(&reopened, &h, sizeof h) != 0) {
+            core_close(r);
+            return false;
+        }
+    }
 
     int64_t t0 = esp_timer_get_time();
     if (!gw_erase_sram()) {
         printf("load: SRAM erase failed\n");
-        core_close(r);
+        if (r) core_close(r);
+        free(temporary);
         return false;
     }
     int64_t t1 = esp_timer_get_time();
@@ -178,24 +243,32 @@ bool gw_load_core(int id)
     cmd(CMD_XFER_WRITE);
     jtag_dr_stream_begin();
     uint32_t sent = 0, since_yield = 0;
-    const uint8_t *d;
-    int n;
-    bool stream_ok = true;
-    while ((n = core_next(r, &d)) > 0) {
-        if (sent + n > h.data_len) n = h.data_len - sent;
+    int64_t last_yield = esp_timer_get_time();
+    /* Give IDLE a tick during long streams, including bit-banged fallback. */
+    while (sent < h.data_len) {
+        const uint8_t *d;
+        int n;
+        if (image) {
+            d = image + sent;
+            uint32_t left = h.data_len - sent;
+            n = left < 0x10000 ? (int)left : 0x10000;
+        } else {
+            n = core_next(r, &d);
+            if (n <= 0 || (uint32_t)n > h.data_len - sent) break;
+        }
         sent += n;
         jtag_dr_stream(d, n, sent >= h.data_len);
         since_yield += n;
-        if (since_yield >= 0x10000) { /* let IDLE run; the TAP holds in Shift-DR */
+        if (since_yield >= 0x10000 && esp_timer_get_time() - last_yield >= 250000) { /* let IDLE run; the TAP holds in Shift-DR */
             since_yield = 0;
             vTaskDelay(1);
+            last_yield = esp_timer_get_time();
         }
-        if (sent >= h.data_len) break;
     }
-    if (n < 0 || sent != h.data_len) stream_ok = false;
-    core_close(r);
+    if (r) core_close(r);
+    free(temporary);
     int64_t t2 = esp_timer_get_time();
-    if (!stream_ok) {
+    if (sent != h.data_len) {
         printf("load: stream ended early (%lu/%lu bytes)\n", (unsigned long)sent,
                (unsigned long)h.data_len);
         return false;
@@ -218,6 +291,11 @@ bool gw_load_core(int id)
            (unsigned long)h.usercode);
     /* usercode 0 = unknown (raw flash backups) */
     bool ok = (s & GW_STATUS_DONE_FINAL) && (h.usercode == 0 || uc == h.usercode);
+    /* DONE precedes shell reset release. Cores using tl_pll_qualify
+     * require 2 ms of stable LOCK before their pixel clock even starts.
+     * Allow 10 ms after USB loading before discovery or the first SD
+     * command. The extra tick covers waking on a tick boundary. */
+    if (ok && usb) vTaskDelay(pdMS_TO_TICKS(10) + 1);
     printf(ok ? "load: DONE, core running from SRAM\n" : "load: FAILED\n");
     return ok;
 }

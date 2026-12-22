@@ -18,10 +18,16 @@ It raises the shell's menu request flag (docs/SHELL.md). The S3 opens the
 in-game menu if the core has one (register 0x900 = 1), otherwise it loads the
 main menu core. While the menu is open the hotkey closes it again.
 
+The V2 controller targets a 50 ms wait between shell status checks during
+play. When USB is ready, routine controller, settings and battery work keeps
+a 250 ms interval unless the OSD is requested or open. Work and lock waits
+add to polling time. See [timing diagnostics](WEB_DIAGNOSTICS.md).
+The Select + Start hold duration is unchanged.
+
 ## Menu
 
-Resume / Save state / Load state / Volume / Picture / Scaling / Overscan /
-the core's own options / Controllers / Reset game / Exit to menu, plus the
+Resume / Save state / Load state / Screenshot / Volume / Picture / Scaling / Overscan /
+the core's own options / Controllers / Reset game / Save & exit / Exit to loader, plus the
 core name and the ROM name. Items the core lacks are left out and the rest
 close up; the list scrolls (arrows at the right edge) when it is longer than
 the window's 10 rows.
@@ -51,7 +57,7 @@ Keyboards: arrows, Enter, Esc (docs/USB.md mapping).
   game's ROM; the window then shows no game name.
 - Controllers is left out when the core has no tangLoader USB block (register
   0x000 does not answer; DOSPGA keeps its own USB host).
-- Exit to menu: load the main menu core.
+- Exit to loader returns to the main menu.
 
 - Overscan (Show / Hide): Hide blacks out the 8-pixel border an old TV did
   not show, on all four sides like a CRT (NES: rows 0-7 and 232-239, columns
@@ -62,9 +68,20 @@ Keyboards: arrows, Enter, Esc (docs/USB.md mapping).
   right. (Before 2026-11-25: top and bottom only.)
 - Save state / Load state (cores with save states, register 0xD03 = 1;
   docs/STATES.md): a two-row strip at the bottom with the picture above,
-  not dimmed. Games the core cannot save show "(not this game)". Exit to
-  menu writes the automatic state first; launching a game that has one opens
-  "Continue where you left off?".
+  not dimmed. Games the core cannot save show "(not this game)". Save & exit writes the resume point.
+  Exit to loader preserves it. Choose Continue in the loader to resume.
+
+## Screenshots
+
+On NES, Atari 2600, Pac-Man, Galaga, Dig Dug and Arkanoid, select
+**Screenshot** in the in-game menu to save
+a BMP in the card's `SHOTS` directory. The menu displays the filename.
+The image contains the native game frame with the OSD omitted.
+
+On the web Board tab, **Download game screenshot** saves the image in the
+browser. API clients can send `POST /api/screenshot` with the header
+`X-TangLoader: 1` to receive the same BMP. A running game pauses briefly
+for capture and resumes. A game already paused in the OSD stays paused.
 
 ## Window (fabric/osd, tl_osd)
 

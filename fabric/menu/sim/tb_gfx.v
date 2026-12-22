@@ -115,6 +115,19 @@ module tb;
 		on_frame = frame + 1;
 		wait (frame == on_frame);
 		while (frame == on_frame) w(24'h800000 + 900 * 1024 + (bytes & 16'hFFFF), bytes);
+		w(24'h200082, 8'h08); // load backdrop after the normal picture
+		wait (frame == on_frame + 2);
+		w(24'h200082, 8'h01); // real artwork replaces the gradient
+		wait (frame == on_frame + 3);
+		w(24'h200082, 8'h08);
+		wait (frame == on_frame + 4);
+		w(24'h200082, 8'h09); // real artwork must win if both bits are set
+		wait (frame == on_frame + 5);
+		w(24'h200082, 8'h08);
+		wait (frame == on_frame + 6);
+		w(24'h200082, 8'h00);
+		wait (frame == on_frame + 7);
+		wait (vc == 601);
 		busy = 0;
 	end
 
@@ -144,11 +157,34 @@ module tb;
 		end
 	end
 
+	integer gradient_pixels = 0, off_pixels = 0, swapped = 0, both = 0;
+	reg [4:0] shade;
+	always @(posedge clk) if (on_frame >= 0 && hq[2] < 1024 && vq[2] < 600) begin
+		if (fq[2] == on_frame + 2 || fq[2] == on_frame + 4 || fq[2] == on_frame + 6) begin
+			shade = ~vq[2][9:5];
+			if (!bg_on2 || bg_rgb2 !== {5'd0, shade[4:2], 4'd1, shade[4:1], 3'd1, shade})
+				$fatal(1, "backdrop pixel");
+			gradient_pixels = gradient_pixels + 1;
+		end
+		if ((fq[2] == on_frame + 3 || fq[2] == on_frame + 5) && bwritten(vq[2])) begin
+			if (bg_on2 !== 1'b1 || bg_rgb2 !== bpc(bpx(hq[2], vq[2])))
+				$fatal(1, "artwork transition frame %d x %d y %d", fq[2], hq[2], vq[2]);
+			if (fq[2] == on_frame + 3) swapped = swapped + 1;
+			else both = both + 1;
+		end
+		if (fq[2] == on_frame + 7) begin
+			if (bg_on2) $fatal(1, "background stayed on");
+			off_pixels = off_pixels + 1;
+		end
+	end
 	integer nexp;
 	initial begin
 		wait (!busy);
 		nexp = 0;
 		for (y = 0; y < 600; y = y + 1) for (x = 0; x < 1024; x = x + 1) begin model(x, y); nexp = nexp + want_on; end
+		if (gradient_pixels != 3*1024*600 || off_pixels != 1024*600) $fatal(1, "backdrop coverage");
+		if (swapped != 6*1024 || both != 6*1024) $fatal(1, "artwork transition coverage");
+		$display("gradient to artwork: %0d pixels, both flags: %0d pixels", swapped, both);
 		if (mem.errors) $display("SDRAM model: %0d errors", mem.errors);
 		$display("%0d slot pixels checked (of %0d), %0d background pixels, %0d wrong", checked, nexp, bchecked, errs);
 		if (errs == 0 && mem.errors == 0 && checked == nexp && bchecked == 6 * 1024) $display("PASS"); else $display("FAIL");

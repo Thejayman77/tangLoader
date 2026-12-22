@@ -109,8 +109,10 @@ function apRestore(text,kind){
 
 const ap={entry:'',kind:'background',file:null,bitmap:null,dirty:false,working:false};
 function apStatus(text,error=false){$('apStatus').textContent=text;$('apStatus').className=error?'bad':'sub'}
+let apEntriesPending=false;
 function apEntries(){
-  if(ap.working)return;
+  if(ap.working){apEntriesPending=true;return}
+  apEntriesPending=false;
   const entries=[],seen=new Set();
   for(const c of cores)if(c.id!==0&&c.main&&c.sys&&!seen.has(c.sys.toLowerCase())){seen.add(c.sys.toLowerCase());entries.push(c.sys)}
   for(const name of ['Continue','Save states','Settings'])if(!seen.has(name.toLowerCase()))entries.push(name);
@@ -133,7 +135,10 @@ function apSelect(){
 async function apWork(message,fn){
   if(ap.working)return;ap.working=true;$('apFields').disabled=true;apStatus(message);
   try{await fn()}catch(e){apStatus(e.message||String(e),true);log('Appearance: '+(e.message||e),'bad')}
-  finally{ap.working=false;$('apFields').disabled=false}
+  finally{
+    ap.working=false;$('apFields').disabled=false;
+    if(apEntriesPending)apEntries();
+  }
 }
 function apShow(){
   const {w,h,rgba}=apPixels(ap.file,ap.kind),cv=$('apPreview');cv.width=w;cv.height=h;cv.hidden=false;

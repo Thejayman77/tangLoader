@@ -1,3 +1,6 @@
+#include "startup.h"
+#include "scratch.h"
+#include "lease.h"
 /* HTTP UI + JSON API.
  *   GET  /                      page (web/index.html, embedded)
  *   GET  /api/state             wifi, storage, flash record, FPGA status
@@ -52,6 +55,8 @@
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_random.h"
+#include "hostname.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "lwip/sockets.h"
@@ -60,6 +65,8 @@
 #include "arcade.h"
 #include "cardfs.h"
 #include "menu.h"
+#include "padlayout.h"
+#include "pads.h"
 #include "rominfo.h"
 #include "coreopt.h"
 #include "state.h"
@@ -79,7 +86,9 @@
 #include "gowin.h"
 #include "net.h"
 #include "ops.h"
+#include "link.h"
 #include "storage.h"
+#include "linux_slot.h"
 #include "sysrom.h"
 
 extern const char index_html_start[] asm("_binary_index_html_start");
@@ -87,7 +96,7 @@ extern const char index_html_end[] asm("_binary_index_html_end");
 extern const char appearance_js_start[] asm("_binary_appearance_js_start");
 extern const char appearance_js_end[] asm("_binary_appearance_js_end");
 
-static char s_json[4096];
+static TL_SCRATCH char s_json[4096];
 
 /* WEB_TRACE_BEGIN: bounded observation only; no timeout/chunking changes.
  * The HTTP task is single-threaded. Keep completed records in PSRAM so the
@@ -216,6 +225,17 @@ static esp_err_t h_appearance(httpd_req_t *req)
     return httpd_resp_send(req, appearance_js_start, appearance_js_end - appearance_js_start - 1);
 }
 
+static uint32_t s_boot_id;
+static esp_err_t h_hostname(httpd_req_t *req)
+{
+    char query[80], name[TL_HOST_LEN];
+    if (httpd_req_get_url_query_str(req, query, sizeof query) != ESP_OK ||
+        httpd_query_key_value(query, "name", name, sizeof name) != ESP_OK || !tl_hostname_valid(name))
+        return send_result(req, false, "Use 1-31 lowercase letters, digits or internal hyphens, including a letter.", -1);
+    bool ok = net_save_hostname(name);
+    return send_result(req, ok, ok ? "Saved for next restart" : "Could not save device name", -1);
+}
+
 static esp_err_t h_state(httpd_req_t *req)
 {
     char wifi[160], wj[200];
@@ -227,14 +247,27 @@ static esp_err_t h_state(httpd_req_t *req)
     bool busy = ops_busy();
     bool have = !busy && ops_status(false, &st);
     if (busy) ops_flash_record(&st.flash_core, &st.flash_crc);
+    link_status_t ls;
+    link_status(&ls);
+    char lstate[200], lreason[260], levents[900], lhint[420];
+    json_str(lstate, sizeof lstate, ls.state);
+    json_str(lreason, sizeof lreason, ls.reason);
+    json_str(levents, sizeof levents, link_events());
+    json_str(lhint, sizeof lhint, link_hint());
     snprintf(s_json, sizeof s_json,
-             "{\"wifi\":%s,\"storage\":{\"total\":%u,\"used\":%u},"
+             "{\"hostname\":\"%s\",\"saved_hostname\":\"%s\",\"catalog\":\"%08lx-%lu-%lu-%lu\","
+             "\"wifi\":%s,\"storage\":{\"total\":%u,\"used\":%u},"
              "\"flash\":{\"core\":%d,\"crc\":%lu},\"busy\":%s,"
-             "\"fpga\":{\"sampled\":%s,\"bus_clear\":%s,\"idcode\":%lu,\"status\":%lu,\"usercode\":%lu,\"done\":%s}}",
+             "\"fpga\":{\"sampled\":%s,\"bus_clear\":%s,\"idcode\":%lu,\"status\":%lu,\"usercode\":%lu,\"done\":%s},"
+             "\"link\":{\"mode\":\"%s\",\"saved\":\"%s\",\"active\":\"%s\",\"state\":%s,\"reason\":%s,\"events\":%s,\"hint\":%s,\"usb_up\":%s,\"bridge_offered\":%s,\"direct\":\"%s\"}}",
+             net_hostname(), net_saved_hostname(), (unsigned long)s_boot_id,
+             (unsigned long)storage_gen(), (unsigned long)storage_sets_gen(), (unsigned long)menu_discovery_gen(),
              wj, (unsigned)total, (unsigned)used, st.flash_core, (unsigned long)st.flash_crc,
              busy ? "true" : "false", st.sampled ? "true" : "false", have ? "true" : "false", (unsigned long)st.idcode,
              (unsigned long)st.status, (unsigned long)st.usercode,
-             have && (st.status & GW_STATUS_DONE_FINAL) ? "true" : "false");
+             have && (st.status & GW_STATUS_DONE_FINAL) ? "true" : "false", link_mode_name(ls.mode),
+             link_mode_name(link_mode()), ls.active, lstate, lreason, levents, lhint,
+             link_usb_up() ? "true" : "false", link_bridge_offered() ? "true" : "false", link_direct_verified());
     return send_json(req, s_json);
 }
 
@@ -396,6 +429,9 @@ static esp_err_t h_core_action(httpd_req_t *req)
     char msg[320];
     bool ok;
     if (!strcmp(action, "load")) {
+        core_header_t header;
+        if (storage_header(id, &header) && linux_slot(id, &header) && !usb_has_full_speed_keyboard())
+            return send_result(req, false, LINUX_KEYBOARD_MSG, -1);
         /* a core with system ROMs starts as a launch with no file (the menu's
          * root list does the same; docs/CORE_PROTOCOL.md, "System ROMs") */
         static uint8_t sd[SYSROM_DESC_LEN];
@@ -484,6 +520,7 @@ static esp_err_t h_play(httpd_req_t *req)
     if (id < 0 || id > CORE_ID_MAX || !storage_header(id, &h)) return send_result(req, false, "no such core", -1);
     if (!(rom[0] >= '0' && rom[0] <= '1' && rom[1] == ':' && rom[2] == '/' && rom[3]))
         return send_result(req, false, "rom must be a card path (0:/ROMS/...)", id);
+    lease_web_end();
     bool ok = menu_play(id, rom, -1, msg, sizeof msg);
     printf("web: play %s in core %d: %s\n", rom, id, msg);
     return send_result(req, ok, msg, id);
@@ -552,7 +589,10 @@ static esp_err_t h_creg(httpd_req_t *req)
         if (httpd_query_key_value(q, "n", v, sizeof v) == ESP_OK) n = strtol(v, NULL, 0);
     }
     /* the upper bound before a + n, so a huge parsed address can't overflow the sum */
-    if (a < 0xC00 || a > 0xCFF || n < 1 || n > 64 || a + n > 0xD00) return send_result(req, false, "addr and n inside 0xC00-0xCFF, n 1-64", -1);
+    /* 0xC00-0xCFF, or DOSPGA's game pad block 0x400-0x47F (reads only) */
+    bool pad = a >= 0x400 && a + n <= 0x480;
+    if (!pad && (a < 0xC00 || a > 0xCFF || a + n > 0xD00)) return send_result(req, false, "addr and n inside 0xC00-0xCFF or 0x400-0x47F, n 1-64", -1);
+    if (n < 1 || n > 64) return send_result(req, false, "n 1-64", -1);
     char m[120];
     if (!ops_session_begin(m, sizeof m)) return send_result(req, false, m, -1);
     shell_reset_state();
@@ -571,6 +611,7 @@ typedef struct {
     char *buf;
     size_t len, cap;
     bool first;
+    const char *games;
 } lsbuf_t;
 
 static void ls_json(const char *name, uint32_t size, bool dir, void *ctx)
@@ -579,11 +620,20 @@ static void ls_json(const char *name, uint32_t size, bool dir, void *ctx)
     char nj[600];
     json_str(nj, sizeof nj, name);
     if (b->len + strlen(nj) + 64 >= b->cap) return; /* truncated */
-    b->len += snprintf(b->buf + b->len, b->cap - b->len, "%s{\"name\":%s,\"size\":%lu,\"dir\":%s}",
-                       b->first ? "" : ",", nj, (unsigned long)size, dir ? "true" : "false");
+    char format[20]="";
+    if(b->games && !dir && strlen(name)<=12){
+        char full[100];
+        snprintf(full,sizeof full,"%.72s%s%.12s",b->games,b->games[strlen(b->games)-1]=='/'?"":"/",name);
+        snprintf(format,sizeof format,",\"dos\":%d",dos_binary(full));
+    }
+    b->len += snprintf(b->buf + b->len, b->cap - b->len, "%s{\"name\":%s,\"size\":%lu,\"dir\":%s%s}",
+                       b->first ? "" : ",", nj, (unsigned long)size, dir ? "true" : "false",format);
     b->first = false;
 }
 
+#include "jobs.inc"
+#include "web.inc"
+#include "endpoint.inc"
 static esp_err_t h_card(httpd_req_t *req)
 {
     char q[300], path[260] = "0:/";
@@ -595,6 +645,12 @@ static esp_err_t h_card(httpd_req_t *req)
     if (!b.buf) return send_result(req, false, "out of memory", -1);
     b.len = snprintf(b.buf, b.cap, "{\"ok\":true,\"entries\":[");
     char msg[160];
+    char mode[4];
+    if(!strncasecmp(path,"0:/GAMES",8) && (path[8]==0 || path[8]=='/') &&
+       strlen(path)<=72 && !strstr(path,"..") &&
+       httpd_req_get_url_query_str(req,q,sizeof q)==ESP_OK &&
+       httpd_query_key_value(q,"dos",mode,sizeof mode)==ESP_OK && !strcmp(mode,"1"))
+        b.games=path;
     bool ok = card_ls(path, ls_json, &b, msg, sizeof msg);
     esp_err_t e;
     if (!ok) e = send_result(req, false, msg, -1);
@@ -691,7 +747,9 @@ static esp_err_t h_card_file_put(httpd_req_t *req)
         }
         got += r;
     }
-    bool ok = rominfo_file_write(path, buf, len, msg, sizeof msg);
+    bool staged_art = httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK &&
+                      httpd_query_key_value(q, "staged", v, sizeof v) == ESP_OK && !strcmp(v, "1");
+    bool ok = rominfo_file_write(path, buf, len, staged_art, msg, sizeof msg);
     heap_caps_free(buf);
     printf("web: %s\n", msg);
     return send_result(req, ok, msg, -1);
@@ -721,11 +779,26 @@ static esp_err_t h_card_crc(httpd_req_t *req)
     return send_json(req, js);
 }
 
+/* One HTTP task sends each response synchronously. These two handlers can
+ * share a PSRAM workspace, leaving internal RAM for Wi-Fi and TCP buffers. */
+typedef struct {
+    char txt[128 * 37 + 64], js[(128 * 37 + 64) * 2 + 1160];
+} menu_response_t;
+typedef struct {
+    char js[10240], pads[1280], el[USB_ERRLOG * 64], elj[USB_ERRLOG * 70];
+    char iss[1400], devs[1400];
+} usb_response_t;
+static union {
+    menu_response_t menu;
+    usb_response_t usb;
+} *s_response;
+
 static esp_err_t h_menu_get(httpd_req_t *req)
 {
-    static char txt[128 * 37 + 64], js[(128 * 37 + 64) * 2 + 1160];
-    menu_screen_text(txt, sizeof txt);
-    json_str(js + 1100, sizeof js - 1100, txt);
+    if (!s_response) return send_result(req, false, "web response memory unavailable", -1);
+    menu_response_t *b = &s_response->menu;
+    menu_screen_text(b->txt, sizeof b->txt);
+    json_str(b->js + 1100, sizeof b->js - 1100, b->txt);
     char head[1100];
     uint32_t bad, fixed;
     shell_write_errors(&bad, &fixed);
@@ -739,10 +812,10 @@ static esp_err_t h_menu_get(httpd_req_t *req)
                       "{\"ok\":true,\"sel\":%d,\"sel_name\":%s,\"art\":%s,\"active\":%s,\"polling\":%s,\"fine\":%s,\"write_errors\":%lu,\"write_fixed\":%lu,\"screen\":",
                       sel, snj, artj, menu_active() ? "true" : "false", menu_enabled() ? "true" : "false",
                       menu_fine() ? "true" : "false", (unsigned long)bad, (unsigned long)fixed);
-    memmove(js + hl, js + 1100, strlen(js + 1100) + 1);
-    memcpy(js, head, hl);
-    strcat(js, "}");
-    return send_json(req, js);
+    memmove(b->js + hl, b->js + 1100, strlen(b->js + 1100) + 1);
+    memcpy(b->js, head, hl);
+    strcat(b->js, "}");
+    return send_json(req, b->js);
 }
 
 static esp_err_t h_menu_post(httpd_req_t *req)
@@ -766,73 +839,181 @@ static esp_err_t h_menu_post(httpd_req_t *req)
 
 static esp_err_t h_volume(httpd_req_t *req)
 {
-    char q[32], v[8];
+    char q[64], v[12];
     if (req->method == HTTP_POST) {
-        if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK || httpd_query_key_value(q, "level", v, sizeof v) != ESP_OK)
-            return send_result(req, false, "level missing", -1);
-        volume_set(atoi(v));
+        if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK)
+            return send_result(req, false, "give level, output or seamless", -1);
+        if (httpd_query_key_value(q, "seamless", v, sizeof v) == ESP_OK) {
+            if (strcmp(v, "0") && strcmp(v, "1")) return send_result(req, false, "seamless must be 0 or 1", -1);
+            if (!audio_seamless_set(v[0] == '1')) return send_result(req, false, "could not save switching preference", -1);
+        } else if (httpd_query_key_value(q, "output", v, sizeof v) == ESP_OK) {
+            int route = 1;
+            while (route <= 3 && strcasecmp(v, audio_route_name(route))) route++;
+            if (route > 3) return send_result(req, false, "choose Speaker, HDMI or Both", -1);
+            if (!audio_route_set(route)) return send_result(req, false, "could not save audio output", -1);
+        } else if (httpd_query_key_value(q, "level", v, sizeof v) == ESP_OK) volume_set(atoi(v));
+        else return send_result(req, false, "give level, output or seamless", -1);
     }
-    char js[80];
-    int lv = volume_get();
-    snprintf(js, sizeof js, "{\"ok\":true,\"level\":%d,\"db\":%d,\"mute\":%s}", lv, (lv - 24) * 2, lv ? "false" : "true");
+    char js[256];
+    int lv = volume_get(), applied = audio_route_applied();
+    snprintf(js, sizeof js, "{\"ok\":true,\"level\":%d,\"db\":%d,\"mute\":%s,\"output\":\"%s\",\"routing\":%s,\"active_output\":\"%s\",\"seamless\":%s,\"switchable\":%s,\"active_seamless\":%d}",
+             lv, (lv - 24) * 2, lv ? "false" : "true", audio_route_name(audio_route_get()),
+             audio_route_supported() ? "true" : "false", applied ? audio_route_name(applied) : "",
+             audio_seamless_get() ? "true" : "false", audio_seamless_supported() ? "true" : "false", audio_seamless_applied());
     return send_json(req, js);
+}
+
+/* Tie a reset to the same model and interface the user saw. Never
+ * reset an alternate map or race an edit on the Controllers screen. */
+static bool primary_pad(int slot, usb_slot_t *u, char key[24])
+{
+    if (!usb_slot_get(slot, u) || !u->can_setup) return false;
+    snprintf(key, 24, "%d-%04X%04X-%02X", slot, u->vid, u->pid, u->iface);
+    return true;
+}
+
+static bool pad_reset_allowed(const usb_slot_t *u)
+{
+    return menu_active() && !pads_is_open() && u->core == PADLAYOUT_MENU_CORE &&
+           u->layout != PADLAYOUT_CORE && usb_info()->state == USB_ST_READY;
+}
+
+static esp_err_t h_pad_reset(httpd_req_t *req, const char *target)
+{
+    char msg[128], key[24];
+    if (!ops_session_begin(msg, sizeof msg)) return send_result(req, false, msg, -1);
+    usb_save_t result = USB_SAVE_FAILED;
+    snprintf(msg, sizeof msg, "Return to the loader, close Controllers and refresh the Board tab");
+    for (int i = 0; i < 4; i++) {
+        usb_slot_t pad;
+        if (!primary_pad(i, &pad, key) || strcmp(key, target) || !pad_reset_allowed(&pad)) continue;
+        uint32_t status = 0;
+        shell_reset_state();
+        if (!shell_present(NULL) || shell_version() < 3 || !shell_cmd(SH_STATUS, 0, &status) ||
+            (status >> 24) != PADLAYOUT_MENU_CORE) break;
+        result = usb_setup_basics(i);
+        snprintf(msg, sizeof msg, "%s", result == USB_SAVE_OK ? "Reset to directions, A and B" :
+                 result == USB_SAVE_NOT_LIVE ? "Reset saved. Reconnect the pad to apply it." : "Reset failed. Layout unchanged.");
+        break;
+    }
+    ops_session_end();
+    return send_result(req, result != USB_SAVE_FAILED, msg, -1);
 }
 
 static esp_err_t h_usb(httpd_req_t *req)
 {
+    if (!s_response) return send_result(req, false, "web response memory unavailable", -1);
+    usb_response_t *b = &s_response->usb;
     const usb_info_t *u = usb_info();
     static const char *stn[] = {"no_block", "idle", "enumerating", "ready", "failed"};
-    static char js[8800];
-    static char el[USB_ERRLOG * 64], elj[USB_ERRLOG * 70];
     char what[120], log[2200];
     json_str(what, sizeof what, u->what);
     json_str(log, sizeof log, u->log);
-    usb_errlog_text(el, sizeof el);
-    json_str(elj, sizeof elj, el);
+    usb_errlog_text(b->el, sizeof b->el);
+    json_str(b->elj, sizeof b->elj, b->el);
     /* inputs not in use and connected devices (receiver roles): docs/USB.md "Not in use" */
-    static char iss[1400], devs[1400];
     usb_issue_t is[8];
     usb_dev_t dv[8];
     int ni = usb_issues(is, 8), nd = usb_devices(dv, 8);
-    size_t L = (size_t)snprintf(iss, sizeof iss, "[");
-    for (int i = 0; i < ni && L < sizeof iss; i++) {
+    size_t L = (size_t)snprintf(b->iss, sizeof b->iss, "[");
+    for (int i = 0; i < ni && L < sizeof b->iss; i++) {
         char nm[80];
         json_str(nm, sizeof nm, is[i].name);
-        L += (size_t)snprintf(iss + L, sizeof iss - L, "%s{\"name\":%s,\"vid\":%u,\"pid\":%u,\"port\":%u,\"kind\":\"%s\",\"reason\":%u,\"text\":\"%s\"}",
+        L += (size_t)snprintf(b->iss + L, sizeof b->iss - L, "%s{\"name\":%s,\"vid\":%u,\"pid\":%u,\"port\":%u,\"kind\":\"%s\",\"reason\":%u,\"text\":\"%s\"}",
                               i ? "," : "", nm, is[i].vid, is[i].pid, is[i].port,
                               is[i].kind == USB_KIND_KEYBOARD ? "keyboard" : is[i].kind == USB_KIND_MOUSE ? "mouse" : is[i].kind ? "gamepad" : "device",
                               is[i].reason, usb_issue_text(is[i].reason));
     }
-    if (L < sizeof iss) snprintf(iss + L, sizeof iss - L, "]");
-    L = (size_t)snprintf(devs, sizeof devs, "[");
-    for (int i = 0; i < nd && L < sizeof devs; i++) {
+    if (L < sizeof b->iss) snprintf(b->iss + L, sizeof b->iss - L, "]");
+    L = (size_t)snprintf(b->devs, sizeof b->devs, "[");
+    for (int i = 0; i < nd && L < sizeof b->devs; i++) {
         char nm[80];
         json_str(nm, sizeof nm, dv[i].name);
-        L += (size_t)snprintf(devs + L, sizeof devs - L, "%s{\"name\":%s,\"vid\":%u,\"pid\":%u,\"port\":%u,\"adv\":%u,\"active\":%u,\"roles\":%u}",
+        L += (size_t)snprintf(b->devs + L, sizeof b->devs - L, "%s{\"name\":%s,\"vid\":%u,\"pid\":%u,\"port\":%u,\"adv\":%u,\"active\":%u,\"roles\":%u}",
                               i ? "," : "", nm, dv[i].vid, dv[i].pid, dv[i].port, dv[i].adv, dv[i].active, dv[i].roles);
     }
-    if (L < sizeof devs) snprintf(devs + L, sizeof devs - L, "]");
-    if (iss[strlen(iss) - 1] != ']' || devs[strlen(devs) - 1] != ']') { /* cannot happen with 8 entries; never send broken JSON */
-        snprintf(iss, sizeof iss, "[]");
-        snprintf(devs, sizeof devs, "[]");
+    if (L < sizeof b->devs) snprintf(b->devs + L, sizeof b->devs - L, "]");
+    if (b->iss[strlen(b->iss) - 1] != ']' || b->devs[strlen(b->devs) - 1] != ']') { /* cannot happen with 8 entries; never send broken JSON */
+        snprintf(b->iss, sizeof b->iss, "[]");
+        snprintf(b->devs, sizeof b->devs, "[]");
     }
-    snprintf(js, sizeof js,
+    L = 1;
+    b->pads[0] = '[';
+    for (int i = 0; i < 4; ++i) {
+        usb_slot_t pad;
+        char key[24], name[200];
+        if (!primary_pad(i, &pad, key)) continue;
+        json_str(name, sizeof name, pad.name);
+        int len = snprintf(b->pads + L, sizeof b->pads - L,
+                           "%s{\"key\":\"%s\",\"name\":%s,\"player\":%u,\"layout\":\"%s\",\"reset\":%s}",
+                           L == 1 ? "" : ",", key, name, pad.player + 1,
+                           pad.layout == PADLAYOUT_CORE ? "Core override" : pad.custom ? "Custom" : "Automatic",
+                           pad_reset_allowed(&pad) ? "true" : "false");
+        if (len < 0 || (size_t)len + 2 > sizeof b->pads - L) { L = 1; break; }
+        L += len;
+    }
+    strcpy(b->pads + L, "]");
+    snprintf(b->js, sizeof b->js,
              "{\"ok\":true,\"state\":\"%s\",\"device\":%s,\"vid\":%u,\"pid\":%u,\"speed\":\"%s\","
              "\"endpoint\":%u,\"interval_ms\":%u,\"reports\":%u,\"errors\":%lu,\"retries\":%lu,\"watchdog\":%lu,\"attempts\":%lu,"
-             "\"control\":%s,\"issues\":%s,\"devices\":%s,\"log\":%s,\"errlog\":%s}",
+             "\"control\":%s,\"pads\":%s,\"issues\":%s,\"devices\":%s,\"log\":%s,\"errlog\":%s}",
              stn[u->state], what, u->vid, u->pid, u->speed == USB_SPEED_LOW ? "low" : u->speed == USB_SPEED_FULL ? "full" : "none",
              u->ep, u->interval, u->reports, (unsigned long)u->errors, (unsigned long)u->retries, (unsigned long)u->watchdog,
-             (unsigned long)u->attempts, usb_has_control() ? "true" : "false", iss, devs, log, elj);
-    return send_json(req, js);
+             (unsigned long)u->attempts, usb_has_control() ? "true" : "false", b->pads, b->iss, b->devs, log, b->elj);
+    return send_json(req, b->js);
 }
 
 /* Receiver roles from the web page: set=VVVVPPPP:R[,VVVVPPPP:R...] (hex IDs, R 0-7:
  * 1 pad, 2 keyboard, 4 mouse, 7 automatic). All are saved, then USB set-up starts
  * over once. Same stored setting as the console's "usb roles". */
+/* Result with an explicit "saved" flag: the page keeps an unsaved choice
+ * until the setting really is stored (Codex review of 6d95147). */
+static esp_err_t send_link_result(httpd_req_t *req, bool ok, bool saved, const char *msg)
+{
+    char m[200], body[300];
+    json_str(m, sizeof m, msg);
+    snprintf(body, sizeof body, "{\"ok\":%s,\"saved\":%s,\"msg\":%s}", ok ? "true" : "false", saved ? "true" : "false", m);
+    if (!ok) httpd_resp_set_status(req, "409 Conflict");
+    return send_json(req, body);
+}
+
+/* POST /api/link?mode=auto|direct|usb[&restart=1]: saved; the JTAG path is
+ * chosen at start-up, so restart=1 restarts the controller after replying
+ * (only with the ops lock: busy -> saved, not restarted).
+ * POST /api/link?check=direct: running on USB, test the direct wires. */
+static esp_err_t h_link_post(httpd_req_t *req)
+{
+    if(journal_pending() || atomic_load(&job_phase)==RUNNING)return send_result(req,false,"Card operation pending",-1);
+    char q[80], v[16], r[4] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK) return send_link_result(req, false, false, "mode or check missing");
+    if (httpd_query_key_value(q, "check", v, sizeof v) == ESP_OK) {
+        char msg[160];
+        bool ok = link_check_direct(msg, sizeof msg);
+        return send_link_result(req, ok, false, msg);
+    }
+    link_mode_t m;
+    if (httpd_query_key_value(q, "mode", v, sizeof v) != ESP_OK || !link_mode_parse(v, &m))
+        return send_link_result(req, false, false, "mode: auto, direct or usb");
+    if (!link_set_mode(m)) return send_link_result(req, false, false, "could not save the setting");
+    httpd_query_key_value(q, "restart", r, sizeof r);
+    if (r[0] == '1') {
+        if (!ops_try_hold(2000))
+            return send_link_result(req, false, true, "Saved, but not restarted: the loader is busy (a load or flash write?). "
+                                                      "Try Save and restart again in a moment.");
+        send_link_result(req, true, true, "Saved; the controller restarts now (about 10 seconds)");
+        vTaskDelay(pdMS_TO_TICKS(500));
+        esp_restart();
+    }
+    return send_link_result(req, true, true, m == link_status_mode() ? "Saved (already in use)" : "Saved: applies after a restart");
+}
+
 static esp_err_t h_usb_post(httpd_req_t *req)
 {
     char q[200], v[160];
-    if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK || httpd_query_key_value(q, "set", v, sizeof v) != ESP_OK)
+    if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK)
+        return send_result(req, false, "set or reset missing", -1);
+    if (!strncmp(q, "reset=", 6)) return h_pad_reset(req, q + 6);
+    if (httpd_query_key_value(q, "set", v, sizeof v) != ESP_OK)
         return send_result(req, false, "set missing", -1);
     url_decode(v);
     struct { uint16_t vid, pid; uint8_t roles; } e[8];
@@ -973,7 +1154,7 @@ static esp_err_t h_state_action(httpd_req_t *req)
     if (!strcmp(act, "play")) return state_play(req, (int)slot);
     bool save = !strcmp(act, "save");
     if (!save && strcmp(act, "load")) return send_result(req, false, "unknown action", (int)slot);
-    if (save && slot == STATE_AUTO) return send_result(req, false, "Auto is written on Exit to menu: save to slot 1-4", 0);
+    if (save && slot == STATE_AUTO) return send_result(req, false, "Auto is written by Save & exit: save to slot 1-4", 0);
     char msg[160];
     bool ok = menu_state_op(save, (int)slot, msg, sizeof msg);
     printf("web: %s\n", msg);
@@ -1027,7 +1208,7 @@ static esp_err_t h_gameopt_get(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     if (httpd_resp_send_chunk(req, "{\"ok\":true,\"cores\":[", HTTPD_RESP_USE_STRLEN) != ESP_OK) return ESP_FAIL;
     for (int c = 0; c < nc; c++) {
-        static coreopt_t o[COREOPT_MAX];
+        static TL_SCRATCH coreopt_t o[COREOPT_MAX];
         static uint8_t d[STORAGE_DESC_LEN];
         static char text[512], one[1400], nj[160], msg[160];
         core_header_t h;
@@ -1080,7 +1261,7 @@ static esp_err_t h_gameopt_post(httpd_req_t *req)
     bool claims = false;
     for (int i = 0; i < nc; i++) claims |= ids[i] == id;
     if (!claims) return send_result(req, false, "that core does not open this file", -1);
-    static coreopt_t o[COREOPT_MAX];
+    static TL_SCRATCH coreopt_t o[COREOPT_MAX];
     static uint8_t d[STORAGE_DESC_LEN];
     int hw = storage_hwid(id);
     int n = storage_desc_get(id, d) ? coreopt_parse(d, sizeof d, o, COREOPT_MAX, NULL) : -1;
@@ -1196,8 +1377,58 @@ static esp_err_t h_state_file(httpd_req_t *req)
 
 /* A compact record per read; default is the longest completed request.
  * slot=0..15 reads the bounded ring. Diagnostics do not overwrite records. */
+/* No menu lock or FPGA access. This route must survive a failed menu start. */
+static esp_err_t startup_report(httpd_req_t *req)
+{
+    const unsigned caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    esp_ota_img_states_t state;
+    bool known = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK;
+    const char *stage = startup.stage;
+    snprintf(s_json, sizeof s_json,
+        "{\"healthy\":%s,\"ota_pending\":%s,\"link_initialized\":%s,\"menu_created\":%s,"
+        "\"storage_ready\":%s,\"menu_stage\":\"%s\",\"polls\":%u,\"completed\":%u,"
+        "\"free_before_menu\":%u,\"largest_before_menu\":%u,"
+        "\"internal_free\":%u,\"internal_min\":%u,\"internal_largest\":%u,\"psram_free\":%u}",
+        startup_healthy(&startup) ? "true" : "false",
+        !known ? "null" : state == ESP_OTA_IMG_PENDING_VERIFY ? "true" : "false",
+        startup.link_ready ? "true" : "false", startup.menu_created ? "true" : "false",
+        startup.storage_ready ? "true" : "false", stage ? stage : "boot", atomic_load(&startup.polls), atomic_load(&startup.completed),
+        atomic_load(&startup.free_before_menu), atomic_load(&startup.largest_before_menu),
+        (unsigned)heap_caps_get_free_size(caps), (unsigned)heap_caps_get_minimum_free_size(caps),
+        (unsigned)heap_caps_get_largest_free_block(caps), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return send_json(req, s_json);
+}
+
 static esp_err_t h_diagnostics(httpd_req_t *req)
 {
+    char exit_query[40], exit_value[4];
+    if (req->method == HTTP_POST) {
+        if (httpd_req_get_url_query_str(req, exit_query, sizeof exit_query) != ESP_OK ||
+            strcmp(exit_query, "reset=1")) return send_result(req, false, "expected reset=1", -1);
+        ops_lock_reset();
+        menu_window_reset();
+        return send_result(req, true, "timing window reset", -1);
+    }
+    if (httpd_req_get_url_query_str(req, exit_query, sizeof exit_query) == ESP_OK &&
+        !strcmp(exit_query, "locks=1")) {
+        ops_lock_times(s_json, sizeof s_json);
+        return send_json(req, s_json);
+    }
+    if (httpd_req_get_url_query_str(req, exit_query, sizeof exit_query) == ESP_OK &&
+        httpd_query_key_value(exit_query, "ui", exit_value, sizeof exit_value) == ESP_OK &&
+        !strcmp(exit_value, "1")) {
+        char js[384];
+        menu_ui_times(js, sizeof js);
+        return send_json(req, js);
+    }
+    if (httpd_req_get_url_query_str(req, exit_query, sizeof exit_query) == ESP_OK &&
+        httpd_query_key_value(exit_query, "exit", exit_value, sizeof exit_value) == ESP_OK &&
+        !strcmp(exit_value, "1")) {
+        char js[256];
+        menu_return_times(js, sizeof js);
+        return send_json(req, js);
+    }
     if (!s_trace) return send_json(req, "{\"ok\":false,\"msg\":\"trace allocation failed\"}");
     char query[40], value[12];
     const web_trace_t *t = &s_trace->longest;
@@ -1242,6 +1473,7 @@ static esp_err_t h_firmware(httpd_req_t *req)
                  next ? "true" : "false");
         return send_json(req, js);
     }
+    if(journal_pending() || atomic_load(&job_phase)==RUNNING)return send_result(req,false,"Card operation pending",-1);
     if (!next) return send_result(req, false, "this board has no update slot yet: flash it once over USB", -1);
     if (req->content_len < 4096 || req->content_len > next->size) return send_result(req, false, "bad firmware size", -1);
     static char buf[4096];
@@ -1262,7 +1494,7 @@ static esp_err_t h_firmware(httpd_req_t *req)
             const esp_app_desc_t *d = (const void *)(buf + sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t));
             if (fill < need || ih->magic != ESP_IMAGE_HEADER_MAGIC || d->magic_word != ESP_APP_DESC_MAGIC_WORD)
                 err = "not an ESP32 application image (use build/tangloader.bin)";
-            else if (ih->chip_id != ESP_CHIP_ID_ESP32S3) err = "image is for another chip";
+            else if (ih->chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID) err = "image is for another chip"; /* the running build's target */
             else if (strncmp(d->project_name, me->project_name, sizeof d->project_name)) err = "not a tangLoader image";
             else if (esp_ota_begin(next, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) err = "cannot start the update";
             else begun = true;
@@ -1297,6 +1529,10 @@ static esp_err_t h_firmware(httpd_req_t *req)
 /* All routes pass this boundary before a handler reads a body or touches
  * storage/JTAG. Fixed Host allowlist also rejects arbitrary DNS names
  * rebound to the device. HTTP is still for a trusted LAN only. */
+#include "web_recovery.inc"
+#include "inspect.inc"
+
+#include "dos_main.h"
 static esp_err_t h_guarded(httpd_req_t *req)
 {
     char host[80], origin[96], site[32], token[8], ip[16] = "";
@@ -1311,7 +1547,7 @@ static esp_err_t h_guarded(httpd_req_t *req)
         (!has_origin || httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof origin) == ESP_OK) &&
         (!has_site || httpd_req_get_hdr_value_str(req, "Sec-Fetch-Site", site, sizeof site) == ESP_OK) &&
         (!writes || httpd_req_get_hdr_value_str(req, "X-TangLoader", token, sizeof token) == ESP_OK);
-    if (!valid || !webguard_allow(host, ip, has_origin ? origin : NULL,
+    if (!valid || !webguard_allow(host, ip, net_hostname(), has_origin ? origin : NULL,
                                  has_site ? site : NULL, writes, writes ? token : NULL)) {
         httpd_resp_set_status(req, "403 Forbidden");
         httpd_resp_set_hdr(req, "Connection", "close");
@@ -1320,21 +1556,66 @@ static esp_err_t h_guarded(httpd_req_t *req)
     }
     httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
     const httpd_uri_t *route = req->user_ctx;
+    if (route->handler == h_diagnostics && req->method == HTTP_GET &&
+        !strcmp(req->uri, "/api/diagnostics?startup=1")) return startup_report(req);
+    if (!startup.menu_created && route->handler != h_firmware) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_set_hdr(req, "Connection", "close");
+        startup_report(req);
+        return ESP_FAIL;
+    }
+    if(route->handler==recovery_page ||
+       (route->handler==h_index && silent_offer((unsigned)(esp_timer_get_time()/1000))))
+        return recovery_page(req);
     bool diagnostic = route->handler == h_diagnostics;
+    if (!lease_web_begin()) {
+        httpd_resp_set_status(req,"409 Conflict");
+        httpd_resp_set_hdr(req,"Connection","close");
+        send_json(req,"{\"ok\":false,\"msg\":\"Exit Linux on the device first\"}");
+        return ESP_FAIL;
+    }
     if (!diagnostic) trace_begin(req->uri);
     httpd_sess_set_send_override(req->handle, httpd_req_to_sockfd(req), trace_send);
-    esp_err_t result = route->handler(req);
+    bool changing_core = route->handler == h_upload || route->handler == h_core_action;
+    esp_err_t result;
+    if (changing_core && !dos_try_begin()) {
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_hdr(req, "Connection", "close");
+        send_result(req,false,"DOS launch in progress. Try again.",-1);
+        result = ESP_FAIL;
+    } else {
+        result = route->handler(req);
+        if (changing_core) dos_end();
+    }
+    lease_web_end();
     if (!diagnostic) trace_finish(result);
     return result;
 }
 
+static esp_err_t h_screenshot(httpd_req_t *req)
+{
+    uint8_t *image;
+    size_t size;
+    char msg[120];
+    if (!menu_screenshot(&image, &size, msg, sizeof msg))
+        return send_result(req, false, msg, -1);
+    httpd_resp_set_type(req, "image/bmp");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=game.bmp");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, (const char *)image, size);
+    free(image);
+    return err;
+}
+
 void web_start(void)
 {
+    s_boot_id = esp_random();
+    s_response = heap_caps_calloc(1, sizeof *s_response, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_trace = heap_caps_calloc(1, sizeof *s_trace, MALLOC_CAP_SPIRAM);
     httpd_handle_t server = NULL;
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 36;
+    cfg.stack_size = 12288;
+    cfg.max_uri_handlers = 48;
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.recv_wait_timeout = 15;
     cfg.send_wait_timeout = 15;
@@ -1343,13 +1624,22 @@ void web_start(void)
         return;
     }
     static const httpd_uri_t uris[] = {
+        {.uri="/api/sd-job",.method=HTTP_GET,.handler=h_sd_status},
+        {.uri="/api/sd-tools",.method=HTTP_POST,.handler=h_tools},
+        {.uri="/api/partition",.method=HTTP_POST,.handler=h_partition},
+        {.uri="/api/linux-layout",.method=HTTP_GET,.handler=h_linux_layout},
+        {.uri="/linux-check",.method=HTTP_GET,.handler=manual_page},
+        {.uri="/linux-check",.method=HTTP_POST,.handler=manual_page},
+        {.uri="/api/linux-recovery",.method=HTTP_POST,.handler=recovery_page},
         {.uri = "/", .method = HTTP_GET, .handler = h_index},
         {.uri = "/appearance.js", .method = HTTP_GET, .handler = h_appearance},
+        {.uri = "/api/hostname", .method = HTTP_POST, .handler = h_hostname},
         {.uri = "/api/state", .method = HTTP_GET, .handler = h_state},
         {.uri = "/api/cores", .method = HTTP_GET, .handler = h_cores},
         {.uri = "/api/cores", .method = HTTP_POST, .handler = h_upload},
         {.uri = "/api/cores/*", .method = HTTP_POST, .handler = h_core_action},
         {.uri = "/api/reload", .method = HTTP_POST, .handler = h_reload},
+        {.uri = "/api/screenshot", .method = HTTP_POST, .handler = h_screenshot},
         {.uri = "/api/play", .method = HTTP_POST, .handler = h_play},
         {.uri = "/api/jtag", .method = HTTP_POST, .handler = h_jtag},
         {.uri = "/api/shell", .method = HTTP_GET, .handler = h_shell},
@@ -1365,9 +1655,11 @@ void web_start(void)
         {.uri = "/api/menu", .method = HTTP_GET, .handler = h_menu_get},
         {.uri = "/api/usb", .method = HTTP_GET, .handler = h_usb},
         {.uri = "/api/usb", .method = HTTP_POST, .handler = h_usb_post},
+        {.uri = "/api/link", .method = HTTP_POST, .handler = h_link_post},
         {.uri = "/api/volume", .method = HTTP_GET, .handler = h_volume},
         {.uri = "/api/volume", .method = HTTP_POST, .handler = h_volume},
         {.uri = "/api/firmware", .method = HTTP_GET, .handler = h_firmware},
+        {.uri = "/api/diagnostics", .method = HTTP_POST, .handler = h_diagnostics},
         {.uri = "/api/diagnostics", .method = HTTP_GET, .handler = h_diagnostics},
         {.uri = "/api/firmware", .method = HTTP_POST, .handler = h_firmware},
         {.uri = "/api/menu", .method = HTTP_POST, .handler = h_menu_post},
@@ -1381,4 +1673,5 @@ void web_start(void)
         guarded.user_ctx = (void *)&uris[i];
         ESP_ERROR_CHECK(httpd_register_uri_handler(server, &guarded));
     }
+    startup.web_ready = s_response != NULL;
 }

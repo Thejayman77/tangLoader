@@ -1,0 +1,74 @@
+tangLoader V2: USB connection to the Nano (BL616 USB-JTAG bridge)
+
+V2 can reach the Nano's FPGA over one USB cable instead of the four JTAG
+wires that V1 required. The Nano's onboard BL616 runs a small bridge program
+(usb_jtag) that turns its USB-C port into a JTAG link. The S3 acts as the USB
+host. The wired connection from V1 still works and stays supported.
+
+What you need
+- The parts listed in INSTALL.txt, minus the four JTAG wires.
+- A USB data cable from the S3's USB port (the one marked USB, not UART) to the
+  Nano's USB-C port.
+- A computer with BLFlashCommand from the Bouffalo SDK, once, to install
+  the bridge on the BL616.
+
+Power
+The tested setup used one external supply with a USB breakout to power
+both boards. Neither board powered the other through the data cable.
+Check your board's power arrangement before connecting it. If the S3
+already powers the Nano over USB, do not add another Nano supply.
+
+1. Back up the BL616
+Every programmer run needs a fresh entry into ROM download mode: hold UPDATE
+(the button next to HDMI) while plugging the Nano's USB-C into the computer.
+Back up the whole BL616 flash at the size the tool reports when it connects
+(4 MiB, --len=0x400000, on the reference unit). Read it twice and keep it
+only if both reads are identical:
+
+  BLFlashCommand --interface=uart --baudrate=2000000 --port=YOUR_BL616_PORT \
+    --chipname=bl616 --flash --read --start=0x0 --len=0x400000 \
+    --file=bl616-full-1.bin
+
+Keep this backup private. It is the only way back to your board's exact
+factory state.
+
+2. Install the bridge
+From the pack root, with a fresh ROM-download entry:
+
+  BLFlashCommand --interface=uart --baudrate=2000000 --port=YOUR_BL616_PORT \
+    --chipname=bl616 --config=firmware/bl616/usb_jtag/flash_prog_cfg.ini
+
+This writes only the application slot at 0x40000. Sipeed's Partner firmware
+at 0x0 stays as it is; it starts the bridge when no computer is connected at
+power-up. The bridge replaces the V1 wired stub (release_jtag) in that slot.
+
+3. Connect and check
+First install the S3 firmware and set Wi-Fi using steps 3 and 4 in
+INSTALL.txt. The S3 shares its USB port between the computer console
+and the Nano. It keeps the console if it detects a PC at startup.
+Power off. Connect the S3's USB port to the Nano's USB-C. Power on from the
+single supply. The S3 starts its USB host about 3 seconds after power-up and
+identifies the bridge by its handshake. The Board tab shows "usb" as the
+active JTAG path. The default mode, auto, uses the wires
+when they answer and the USB bridge otherwise. To force a path, set the mode
+to direct or usb; the setting applies after a restart.
+
+Expected IDCODE over either path: 0x0000081B.
+
+Going back to the wired setup
+Install the V1 stub instead, from the pack root:
+
+  BLFlashCommand --interface=uart --baudrate=2000000 --port=YOUR_BL616_PORT \
+    --chipname=bl616 --config=firmware/bl616/release_jtag/flash_prog_cfg.ini
+
+Restoring the factory BL616
+Write your own whole-flash backup back at 0x0 with --flash --write
+--start=0x0 --file=bl616-full-1.bin, then read the whole flash again and
+compare it with the backup. No factory BL616 image is included in this pack.
+To return only the application slot to an empty state, erase 0x40000-0x4DFFF
+(--flash --erase --start=0x40000 --len=0xE000). That range covers the
+bridge and the V1 stub; the release checks that both fit inside it.
+
+Source and license
+The bridge source is bl616/usb_jtag in the tangLoader repository (GPL-3.0).
+It is built with the Bouffalo SDK and its CherryUSB stack (Apache-2.0).

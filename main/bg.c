@@ -230,7 +230,7 @@ int bg_step(const char *path, int sectors, int keep, char *msg, size_t n)
 bool bg_show(int slot, int dim)
 {
     uint32_t row = slot >= 0 ? BG_ROW0 + (uint32_t)slot * BG_ROWS : 0;
-    uint8_t r[3] = {row & 0xFF, (row >> 8) & 0x1F, (uint8_t)((slot >= 0 ? 1 : 0) | (dim & 3) << 1)};
+    uint8_t r[3] = {row & 0xFF, (row >> 8) & 0x1F, (uint8_t)((slot >= 0 ? 1 : slot == BG_LOADING ? 8 : 0) | (dim & 3) << 1)};
     return shell_stream_to_core(BG_REGS, r, 3);
 }
 

@@ -1,5 +1,5 @@
 {
-  "status": "initial review policy; not a complete asset clearance list",
+  "status": "V2 review policy (tangloader-v2.0.0); not a complete asset clearance list",
   "common_excludes": [
     {
       "path": "AGENTS.md",
@@ -84,6 +84,42 @@
         {
           "path": "experiments/paneltest/vmode.sdc",
           "reason": "Private diagnostic build, not the V1 source interface; 720p experiment depends on sibling NES checkout. Publish measured FINDINGS.md only."
+        },
+        {
+          "path": "docs/DOS_HDMI_V1_AUDIT_HANDOFF.md",
+          "reason": "Private review handoff."
+        },
+        {
+          "path": "docs/SQ4_HDMI_AUDIT_HANDOFF.md",
+          "reason": "Private review handoff."
+        },
+        {
+          "path": "docs/issues/",
+          "reason": "Private issue drafts; published as GitHub issues instead."
+        },
+        {
+          "path": "experiments/c6_update/",
+          "reason": "Private P4/C6 experiment, not part of V2."
+        },
+        {
+          "path": "experiments/dos_hdmi_fit/",
+          "reason": "Private DOS HDMI fit experiments."
+        },
+        {
+          "path": "experiments/p4_usbhost/",
+          "reason": "Private P4 USB host bench work; P4 is deferred."
+        },
+        {
+          "path": "release/linux-portable/",
+          "reason": "Historical patch profile; folded into main (a46f608)."
+        },
+        {
+          "glob": "docs/V2_*",
+          "reason": "Private V2 planning, reviews and handoffs."
+        },
+        {
+          "path": "release/RELEASE-NOTES-v2.0.0.md",
+          "reason": "GitHub release text, published with the release rather than in the tree."
         }
       ]
     },
@@ -527,6 +563,366 @@
         {
           "path": "pacman/reports/",
           "reason": "Private unmodified build evidence containing workstation paths; public docs retain timing/results."
+        }
+      ]
+    },
+    "tangLoaderLinux": {
+      "exclude": [
+        {
+          "glob": "CHECKPOINT*.md",
+          "reason": "Private development checkpoints."
+        },
+        {
+          "glob": "REVIEW*.md",
+          "reason": "Private review notes."
+        },
+        {
+          "glob": "RECONCILE-*.md",
+          "reason": "Private reconciliation notes."
+        },
+        {
+          "path": "HANDOFF.md",
+          "reason": "Private handoff."
+        },
+        {
+          "path": "PLAN.md",
+          "reason": "Private development plan."
+        },
+        {
+          "path": "TRIAL6.md",
+          "reason": "Private trial notes."
+        },
+        {
+          "path": "controller/apps82/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/apps86/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/apps93/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/apps94/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/color79/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/console/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/desk89/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/dos101/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/dos91/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/extent/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/extent.patch",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/input95/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/input96/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/input97/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/launch80/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/launch81/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/native/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/native.patch",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/net/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/news88/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/partitions-write.patch",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/partitions.patch",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/reboot.patch",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/shutdown/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb51/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb52/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb53/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb54/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb55/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb56/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb57/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb58/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb68/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb69/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb70/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb71/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb72/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb73/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb74/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb75/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb76/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb77/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/usb78/",
+          "reason": "Per-checkpoint development history (Unit 1 scripts); not used by the V2 build paths."
+        },
+        {
+          "path": "controller/release/v2/p4/",
+          "reason": "P4 is deferred; bench scripts reference the private network."
+        },
+        {
+          "path": "controller/release/v2/import_check.py",
+          "reason": "Unit 1 live check against its LAN address."
+        },
+        {
+          "path": "tools/controller.sh",
+          "reason": "Historical helper with local paths."
+        },
+        {
+          "path": "tools/controller_review.sh",
+          "reason": "Historical helper with local paths."
+        },
+        {
+          "path": "tools/extent_build.sh",
+          "reason": "Historical helper with local paths."
+        },
+        {
+          "path": "tools/integrated.sh",
+          "reason": "Historical helper with local paths."
+        },
+        {
+          "path": "tools/native_build.sh",
+          "reason": "Historical helper with local paths."
+        },
+        {
+          "path": "tools/sd_manager.sh",
+          "reason": "Historical helper with local paths."
+        },
+        {
+          "path": "tools/usb77.py",
+          "reason": "Historical gateware patch step; gateware/linux-v2 replaces the chain."
+        },
+        {
+          "path": "tools/usb77.sh",
+          "reason": "Historical gateware patch step; gateware/linux-v2 replaces the chain."
+        },
+        {
+          "path": "tools/browser29.py",
+          "reason": "Unit 1 live client."
+        },
+        {
+          "path": "tools/console49_client.py",
+          "reason": "Unit 1 live client."
+        },
+        {
+          "path": "userland/apps/relay.py",
+          "reason": "Mac-side relay for Unit 1 pairing (LAN address)."
+        },
+        {
+          "path": "userland/ssh/pair.py",
+          "reason": "Unit 1 pairing helper (LAN address)."
+        },
+        {
+          "glob": "userland/*/deploy.py",
+          "reason": "Deploys to Unit 1 over the LAN; not a build step."
+        },
+        {
+          "glob": "userland/*/serve.py",
+          "reason": "Deploys to Unit 1 over the LAN; not a build step."
+        },
+        {
+          "glob": "userland/*/live.py",
+          "reason": "Deploys to Unit 1 over the LAN; not a build step."
+        },
+        {
+          "glob": "userland/*/live.sh",
+          "reason": "Deploys to Unit 1 over the LAN; not a build step."
+        },
+        {
+          "path": "tools/bridge50_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/check_maintenance.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/console49_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/fast42_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/menu44_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/native_test.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/net46_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/net47_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/root41.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/session_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/speed43_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/usb51_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/usb52_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/usb53_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/usb54_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/usb55_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/usb56_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/usb57_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "tools/usb58_s3.sh",
+          "reason": "Historical step that calls a private per-checkpoint script."
+        },
+        {
+          "path": "kernel/net/sim54.sh",
+          "reason": "Historical or Unit 1-only helper that calls an excluded script."
+        },
+        {
+          "path": "kernel/net/sim55.sh",
+          "reason": "Historical or Unit 1-only helper that calls an excluded script."
+        },
+        {
+          "path": "userland/apps/relay",
+          "reason": "Historical or Unit 1-only helper that calls an excluded script."
         }
       ]
     }

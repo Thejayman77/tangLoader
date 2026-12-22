@@ -1,14 +1,14 @@
-S3 firmware dependency notices — recorded candidate scope
+S3 firmware dependency notices — tangLoader V2.0.0
 
-The tested build uses ESP-IDF 6.0.2, espressif/mdns 1.15.1 and
+The tested build uses ESP-IDF 6.0.2, espressif/mdns 1.15.1,
+espressif/usb 1.6.1 (dependencies/esp-usb.txt) and
 joltwallet/littlefs 1.23.1 (dependencies.lock). The latter includes both
 Brian Pugh's MIT wrapper and littlefs's separate BSD notice. Retaining
 only the wrapper license would omit the filesystem's notice.
 
 The dependencies/ directory preserves exact license/notice files from the
 installed dependency versions. MANIFEST.json records origins and hashes.
-It records the scope and remaining publication checks. It is not a
-declaration that every SDK file uses the root license.
+See sources/dependency-sources.json for the managed component files.
 
 The existing application link map includes the Espressif Wi-Fi/PHY binary
 libraries, mbedTLS/TF-PSA-Crypto, FreeRTOS, lwIP, FatFs, HTTP parser, console
@@ -19,12 +19,7 @@ separate Wi-Fi/PHY license files. Compiler tools themselves are not bundled.
 Wi-Fi, PHY and coexistence prebuilt-library notice review is complete for
 the pinned SDK: the vendor-provided library-directory grants are Apache-2.0
 and their exact texts/hashes are preserved here. Keep these with the shipped
-firmware. Final packaging must still use the audited dependency versions;
-this item is not an outstanding request for different licensing evidence.
-
-The final candidate application, bootloader and stub maps were checked
-against the reviewed inventories. Configured components are not automatically
-linked components. Recheck this scope if the firmware or SDK changes.
+firmware. Recheck the dependency inventory when changing the SDK.
 
 Additional notices collected 2026-12-06
 TLSF's BSD-3-Clause notice, ESP-IDF's TLSF attribution, Linaro's UBSan
@@ -53,11 +48,8 @@ NuttX's project NOTICE attribution accompanies the imported Apache-licensed
 string functions; unrelated NuttX FAT/board notices are not included.
 This is notice coverage, not reproduction of the downstream compiler itself.
 
-The fresh candidate application, bootloader and BL616 ELF/map inventories
-match the previously reviewed retained-input sets (658, 33 and 65 inputs).
-Exact firmware hashes and SDK/tool identities are recorded in the private
-candidate receipts. Source delivery is described in docs/BUILD-SOURCES.txt: matching project
-archives and managed components accompany exact SDK/submodule source links.
+See manifest.json for firmware hashes and docs/BUILD-SOURCES.txt for
+the source archives, managed components and SDK revisions.
 The distributor must maintain availability. Compiler tools are not part
 of the pack.
 

@@ -1,19 +1,20 @@
 TANGLOADER INSTALLATION
 
-This procedure was rehearsed as a complete fresh install on the reference
-unit (December 8, 2026: S3 and BL616 stub slot erased, a new microSD card);
-the fixes it found are included. Use the files of one release pack and check
-them against its SHA256SUMS.
+Use the files of one V2 release pack and check them against its SHA256SUMS.
+For an existing V1 system, follow UPDATE.txt instead.
 
 Hardware
 - Tang Nano 20K and ESP32-S3-DevKitC-1, N16R8 configuration: 16 MB flash,
   8 MB octal PSRAM. Other memory configurations are not this release target.
-- HDMI display, supported USB input device(s), and a microSD card with at
-  least 8,589,934,592 bytes for the DOS card image (some cards sold as
-  "8 GB" are smaller: use 16 GB or larger).
-- Four JTAG connections plus common ground: S3 GPIO4->TP2/TCK, GPIO5->TP5/TMS, GPIO6->TP4/TDI, GPIO7->TP3/TDO.
-- This initial path requires soldering and BL616 setup. A solderless USB
-  core-programming alternative is not part of the initial pack.
+- HDMI display, supported USB input device(s), and a microSD card: 16 GB
+  or larger for games (the DOS card image needs 8,589,934,592 bytes, and
+  some cards sold as "8 GB" are smaller), 32 GB or larger to add Linux.
+- One way for the S3 to reach the FPGA, chosen in step 2:
+  - USB (V2, no soldering): a USB cable from the S3 to the Nano's USB-C
+    and the BL616 bridge, see BL616-USB-BRIDGE.txt; or
+  - wires (as in V1): four JTAG connections plus common ground, S3
+    GPIO4->TP2/TCK, GPIO5->TP5/TMS, GPIO6->TP4/TDI, GPIO7->TP3/TDO.
+  Both need a one-time BL616 setup.
 
 1. Prepare and preserve
 Back up any existing SD files and board firmware you need to retain. Keep
@@ -23,8 +24,12 @@ Keep the release's checksums, source bundle and notices with its binaries.
 Game ROMs, computer system ROMs and copyrighted artwork are user-supplied.
 
 2. Prepare the onboard BL616
-The Nano's BL616 shares JTAG. The supported setup uses Sipeed Partner to
-start our release_jtag application at 0x40000 during standalone power-up.
+The Nano's BL616 shares JTAG. Sipeed Partner starts one of our two
+applications at 0x40000 during standalone power-up:
+- USB: the usb_jtag bridge. Follow BL616-USB-BRIDGE.txt instead of the
+  rest of this step, then continue with step 3.
+- Wires: the release_jtag stub, which leaves the lines to the S3. Follow
+  the rest of this step.
 Follow bl616/README.md in the matching project-source archive for the
 tested tool (BLFlashCommand from the Bouffalo SDK) and ROM-download mode.
 Enter ROM-download mode by holding UPDATE (next to the HDMI port) while
@@ -34,7 +39,7 @@ connects (4 MiB, --len=0x400000, on the reference unit, which has data beyond
 1 MiB); read it twice and compare (bl616/README.md). Then, from the pack root:
 
   BLFlashCommand --interface=uart --baudrate=2000000 --port=YOUR_BL616_PORT \
-    --chipname=bl616 --config=firmware/bl616/flash_prog_cfg.ini
+    --chipname=bl616 --config=firmware/bl616/release_jtag/flash_prog_cfg.ini
 
 The configuration names the stub relative to its own folder and erases only
 the section it programs at 0x40000. Preserve the vendor firmware at 0.
@@ -59,6 +64,11 @@ pack root (replace YOUR_S3_PORT with the actual port):
 This first-install command uses the offsets in manifest.json. It does not
 erase the whole flash. It is the only USB flash the S3 needs: later firmware
 updates go over Wi-Fi from the web page (see UPDATE.txt).
+Leave the S3 connected to the computer. If the serial log says "waiting
+for download", tap RESET once without pressing BOOT. On a blank board the
+first boot checks the complete internal core partition before initializing
+it. If the mount fails and any data is present, stop and preserve the board.
+
 Open a serial terminal at 115200 baud for the next step. If building from source:
 
   . /path/to/esp-idf-v6.0.2/export.sh
@@ -83,9 +93,15 @@ There is no setup access point in this initial procedure. The web manager
 has no account login; see WEB-ACCESS.txt for its network boundary.
 
 5. Establish the menu boot default
-With the BL616 in standalone mode, use console probe and idcode. A driven
-line is a wiring/ownership problem; do not use force as an installation fix.
-The expected FPGA IDCODE is 0x0000081B.
+For USB-JTAG, finish Wi-Fi setup before disconnecting the computer. The
+built-in USB port stays a console while the computer is connected at startup.
+Power off and follow step 3 in BL616-USB-BRIDGE.txt. Check the connection
+in the web manager's Board tab using the address of this S3.
+
+For direct wiring, use the console commands jtagmode, probe and idcode.
+jtagmode shows which path is active (direct or usb). On the wired
+path a driven line is a wiring/ownership problem; do not use force as an
+installation fix. The expected FPGA IDCODE is 0x0000081B on either path.
 In the web page's Add core tab, upload cores/menu.tlc from the approved pack
 as slot 0, with the name tangLoader menu and no System or file types. Then,
 in the Cores tab, use Set default on it.
@@ -110,6 +126,10 @@ Atari 2600    Atari 2600    a26,bin     Atari - 2600
 CoCo 2        CoCo 2        ccc,rom     Tandy - TRS-80 Color Computer
 DOSPGA        DOSPGA        (empty)     (empty)
 Arcade cores  Arcade        zip         (empty)
+Linux SD      (empty)       (empty)     (empty)
+
+Linux needs no System: the loader recognizes the release's Linux core and
+shows it on the TV home screen. See LINUX.txt before using it.
 
 Use a nonzero slot for each. manifest.json identifies the exact file/hash
 and metadata for each core; do not infer approval from filenames such as
@@ -128,17 +148,35 @@ keyboard is set up, the menu shows a banner with the web address.
 Set up your gamepad once: Settings > Controllers > Set up a pad. Many pads'
 automatic layouts have only basic buttons; arcade Coin and Start need the
 set-up. It is saved per pad model.
+When changing a button, two assigned actions swap. A blank action can
+take a button from another action, leaving the other one blank. Remap
+directions, A or B first if you want to free a navigation button.
+
+To recover without a working A button, use Right to open Settings >
+Controllers. Highlight Reset P1 (or your player) and hold Right for
+3 seconds. Release early to cancel. On the web, close Controllers on
+the TV and use Board > Controllers > Reset to basics.
+
+Both restore the primary layout for this pad model to directions, A
+(confirm) and B (back). Assign Start and Select before playing if
+you use them to open the in-game menu. Alternate layouts are preserved.
 
 8. Prepare the library and appearance
+Prepare the card before copying games or artwork.
+- For DOSPGA, write its FreeDOS image to a blank card first. Writing the
+  image replaces the partition table and can destroy existing files.
+  Build it from the DOSPGA source archive with sdcard/mkcard.sh. It needs
+  QEMU, mtools, NASM, JWasm (see tools/asm/README.md in DOSPGA) and an
+  internet connection for the pinned FreeDOS downloads.
+- For Linux, read LINUX.txt step 1 now. Leave at least 16 GiB unallocated
+  after the first partition. If using the FreeDOS image, keep its boot
+  partition intact and inspect the remaining space in the web manager.
+
 Put supported game files below ROMS on the first or second FAT partition,
 for example ROMS/NES and ROMS/Atari2600. The library scans four subfolder
 levels. Use Refresh library after changing files outside the web manager.
 Computer system-ROM and disk requirements differ: follow the CoCo 2 and
 DOSPGA documentation rather than treating them as NES cartridges.
-DOSPGA's card is built from its source archive with sdcard/mkcard.sh. It
-needs QEMU, mtools, NASM, JWasm (built once as in tools/asm/README.md) and
-an internet connection for the pinned FreeDOS downloads. Write the image to
-the card, then copy your games onto it.
 Arcade ZIPs must match the core's supported set; supply your own ROMs.
 
 The Appearance tab manages backgrounds, logos and title pictures. See
@@ -151,3 +189,9 @@ Confirm cold boot to the menu, USB input, Wi-Fi/web access, one supported
 game per installed core, sound/volume, return to menu, and supported saves.
 Verify the setup after a power cycle. A successful programmer verification
 alone is not the same as this physical first-install check.
+
+10. Linux and DOS shortcuts (optional)
+Linux installs to its own partition of the microSD card and needs some
+preparation first; follow LINUX.txt. DOS shortcuts put your own DOS games
+on the loader menu; they need DOSPGA's FreeDOS card and the optional
+TL91.COM helper, also described in LINUX.txt.

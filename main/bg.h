@@ -41,6 +41,7 @@ bool bg_loading(const char *path);
 /* Inside a shell session with the menu core: show slot (-1: no picture),
  * with color-8 cells at darkness dim (tl_gfx.v). Takes effect at the next
  * frame. */
+#define BG_LOADING (-3) /* subtle gradient on new menu cores, plain on older ones */
 bool bg_show(int slot, int dim);
 
 /* Console: the slots and the last load's timing. */

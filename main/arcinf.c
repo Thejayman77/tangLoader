@@ -1,3 +1,4 @@
+#include "scratch.h"
 /* arc_inflate (arcade.h) with the ROM's tinfl, as storage.c uses it. The
  * whole output buffer is there at once (non-wrapping), so a stream that
  * would write past size stops with "more output". */
@@ -10,8 +11,8 @@
 
 int arc_inflate(const arc_src_t *s, uint32_t off, uint32_t csize, uint8_t *out, uint32_t size)
 {
-    static tinfl_decompressor inf; /* about 11 KB: one inflate at a time (the launch) */
-    static uint8_t in[IN_CHUNK];
+    static TL_SCRATCH tinfl_decompressor inf; /* about 11 KB: one inflate at a time (the launch) */
+    static TL_SCRATCH uint8_t in[IN_CHUNK];
     tinfl_init(&inf);
     uint32_t left = csize, done = 0;
     size_t in_pos = 0, in_len = 0;

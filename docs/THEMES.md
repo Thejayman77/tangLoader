@@ -192,3 +192,17 @@ Checks: `fabric/menu/sim/tb_text.v` compares every pixel of two frames (both
 grid sizes, five regions: every size, an overlap, a cut-off one, wrapping
 columns, one off) with a model, on the source and on Gowin's synthesized
 netlist (1,210,368 pixels, 87,232 in regions, none wrong).
+
+## V2 menu startup and return
+
+The menu FPGA boots with a short waiting message in text RAM. The normal
+controller screen writes replace it. The 64-column default layout needs
+neither the controller nor a mounted card to show the message.
+
+While the controller discovers the current background, register 0x200082
+bit 3 requests a dark blue gradient drawn without SDRAM. A real background
+(bit 0) takes precedence. The selection updates on the frame boundary.
+Missing artwork returns to the plain background and the screensaver still
+turns it off. Older cores ignore bit 3. This covers the reload interval
+without caching stale card contents or changing the timing of title and
+logo text fallbacks.

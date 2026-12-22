@@ -46,3 +46,58 @@ void jtag_set_drive(int cap); /* GPIO drive strength 0..3 for TCK/TMS/TDI, appli
 int jtag_get_drive(void);
 void jtag_set_user_sync(bool on); /* wait for each GPIO write to land before timing */
 bool jtag_get_user_sync(void);
+
+/* Optional accelerated operations, offered by a transport that runs them next
+ * to the FPGA (the USB/BL616 transport, docs/USB_JTAG.md). Direct JTAG returns
+ * NULL and shell.c/sd.c use the primitives above. Each function returns false
+ * only when the transport itself failed; shell-level results come back in the
+ * out parameters, judged by the caller exactly as before. */
+typedef struct {
+    /* one shell command, busy polling included: the final response word */
+    bool (*shell_cmd)(uint32_t word, uint32_t timeout_ms, uint32_t *resp);
+    /* sd.c sd_cmd(): command frame through SH_SPI_XFER, R1 (-1 none/failed);
+     * *fault: a shell op stayed busy or answered for another op */
+    bool (*sd_cmd)(uint8_t cmd, uint32_t arg, uint8_t crc, int *r1, bool *fault);
+    /* CMD17 + SD_RDBLK + 512-byte buffer read; *ok when the data is valid */
+    bool (*sd_read)(uint32_t card_addr, uint8_t *buf512, int *r1, uint32_t *rdblk_resp, bool *fault, bool *ok);
+    /* the same shell command up to count times, stopping at the first failure */
+    bool (*shell_repeat)(uint32_t word, uint16_t count, uint16_t timeout_ms, uint16_t *done, uint32_t *resp,
+                         bool *fault);
+} jtag_accel_t;
+const jtag_accel_t *jtag_accel(void);
+
+/* Transports behind this interface (docs/USB_JTAG.md, ROADMAP V2 integration):
+ * direct GPIO JTAG (V1 wiring, jtag_direct.c) and the Nano's BL616 over USB
+ * (jtag_usb.c). link.c picks one at start-up; it stays fixed while running. */
+typedef struct {
+    const char *name;
+    void (*attach)(void);
+    void (*release)(void);
+    bool (*attached)(void);
+    void (*reset)(void);
+    void (*shift_ir)(uint32_t ir, int bits);
+    uint32_t (*shift_dr)(uint32_t out, int bits);
+    void (*idle_clocks)(int n);
+    void (*dr_stream_begin)(void);
+    void (*set_fast_delay)(int n);
+    int (*get_fast_delay)(void);
+    void (*dr_stream)(const uint8_t *data, size_t nbytes, bool last);
+    void (*set_spi_khz)(int khz);
+    int (*get_spi_khz)(void);
+    void (*dr_xfer_exit2)(const uint8_t *tx, uint8_t *rx, size_t nbytes);
+    void (*dr_scan_fast)(const uint8_t *tx, uint8_t *rx, int nbits);
+    void (*set_user_ns)(uint32_t ns);
+    uint32_t (*get_user_ns)(void);
+    void (*set_user_noirq)(bool on);
+    bool (*get_user_noirq)(void);
+    uint32_t (*user_migrations)(void);
+    void (*set_drive)(int cap);
+    int (*get_drive)(void);
+    void (*set_user_sync)(bool on);
+    bool (*get_user_sync)(void);
+    const jtag_accel_t * (*accel)(void);
+} jtag_backend_t;
+extern const jtag_backend_t jtag_direct_backend, jtag_usb_backend;
+void jtag_select(const jtag_backend_t *b);
+const jtag_backend_t *jtag_backend(void);
+

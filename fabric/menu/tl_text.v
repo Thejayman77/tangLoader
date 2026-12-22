@@ -49,6 +49,11 @@ module tl_text #(
 	reg [7:0]  att_mem [0:8191];
 	reg [7:0]  font    [0:4095];
 	reg [11:0] font12  [0:4095];   // codes 0-127, 32 lines each (24 used)
+	// No controller or card is required for the first frame.
+`ifdef MENU_CHARS_HEX
+	initial $readmemh(`MENU_CHARS_HEX, chr_mem);
+	initial $readmemh(`MENU_ATTRS_HEX, att_mem);
+`endif
 	initial $readmemh(`MENU_FONT_HEX, font);
 	initial $readmemh(`MENU_FONT12_HEX, font12);
 	always @(posedge clk)

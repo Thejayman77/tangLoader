@@ -25,7 +25,7 @@
 //                    k = 0 starting at line 0; each line 'stride' bytes;
 //                    line j, byte i goes to row (base + 1 + j), byte i
 //   0x200300..03     window base row [7:0], [12:8]; stride [7:0], [10:8] (1-1024)
-//   0x200080..82     background: row [7:0], row [12:8], {dim[1:0], on} (as tl_bg)
+//   0x200080..82     background: row [7:0], row [12:8], {loading, dim[1:0], on}
 //   0x200200 + 16k + f   slot k: f 0-1 row R, 2-3 x, 4-5 y, 6 words - 1,
 //                    7-8 dw, 9-10 h, 11-12 step, 13 {key0, on}: writing 13
 //                    commits the slot's new settings
@@ -76,12 +76,15 @@ module tl_gfx #(
 	reg [12:0] bg_row_s = 0, bg_row_p = 0, bg_row = 0;   // written, committed, this frame's
 	reg        bg_on_p = 0, bg_on = 0;
 	reg [1:0]  dim_p = 0;
+	// Loading backdrop never requests SDRAM. Normal artwork has priority.
+	reg loading_p = 0, loading = 0;
+	reg [4:0] shade1 = 0, shade2 = 0;
 	always @(posedge clk)
-		if (rst) bg_on_p <= 0;
+		if (rst) begin bg_on_p <= 0; loading_p <= 0; end
 		else if (wr && addr[23:2] == 22'h080020) case (addr[1:0])   // 0x200080..83
 			2'd0: bg_row_s[7:0] <= data;
 			2'd1: bg_row_s[12:8] <= data[4:0];
-			2'd2: begin bg_row_p <= bg_row_s; bg_on_p <= data[0]; dim_p <= data[2:1]; end
+			2'd2: begin bg_row_p <= bg_row_s; bg_on_p <= data[0]; dim_p <= data[2:1]; loading_p <= data[3] && !data[0]; end
 			default: ;
 		endcase
 
@@ -198,10 +201,10 @@ module tl_gfx #(
 		if (sd_rd_ack) rd_req <= 0;
 		if (sd_rd_done) busy <= 0;
 		if (rst) begin
-			rd_req <= 0; busy <= 0; fk <= 4'd9; bg_on <= 0; sl_on <= 0;
+			rd_req <= 0; busy <= 0; fk <= 4'd9; bg_on <= 0; loading <= 0; sl_on <= 0;
 		end else if (hc == 0) begin
 			if (vc == V_ACT) begin   // the frame's settings
-				bg_row <= bg_row_p; bg_on <= bg_on_p; dim <= dim_p;
+				bg_row <= bg_row_p; bg_on <= bg_on_p; dim <= dim_p; loading <= loading_p;
 				for (k = 0; k < N; k = k + 1) begin
 					sl_row[(k)*13 +: 13] <= p_row[(k)*13 +: 13]; sl_x[(k)*11 +: 11] <= p_x[(k)*11 +: 11]; sl_y[(k)*10 +: 10] <= p_y[(k)*10 +: 10]; sl_wm1[(k)*8 +: 8] <= p_wm1[(k)*8 +: 8];
 					sl_dw[(k)*11 +: 11] <= p_dw[(k)*11 +: 11]; sl_h[(k)*10 +: 10] <= p_h[(k)*10 +: 10]; sl_st[(k)*10 +: 10] <= p_st[(k)*10 +: 10];
@@ -254,10 +257,12 @@ module tl_gfx #(
 	always @(posedge clk) begin
 		bw1 <= bbuf[{vc[0], hc[9:2]}];   // 1: the line buffer word
 		bb1 <= hc[1:0];
-		bi1 <= bg_on && hc < H_ACT && vc < V_ACT;
+		bi1 <= (bg_on || loading) && hc < H_ACT && vc < V_ACT;
+		shade1 <= ~vc[9:5];
+		shade2 <= shade1;
 		bx2 <= bw1 >> {bb1, 3'b000};      // 2: the pixel's byte
 		bi2 <= bi1;
-		bg_rgb2 <= bpal[bx2];             // 3: its color
+		bg_rgb2 <= loading ? {5'd0, shade2[4:2], 4'd1, shade2[4:1], 3'd1, shade2} : bpal[bx2];             // 3: its color
 		bg_on2  <= bi2;
 	end
 

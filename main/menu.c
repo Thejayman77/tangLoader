@@ -1,3 +1,5 @@
+#include "startup.h"
+#include "lease.h"
 /* On-screen menu: the S3 side of the menu core (fabric/menu).
  *
  * A background task polls the running core through the shell. When it is the
@@ -21,6 +23,7 @@
  * open, B/Left back; on the Volume line Left/Right change it (held repeats).
  */
 #include "menu.h"
+#include "jtag.h"
 
 /* Display strings are cut to the screen on purpose. */
 #pragma GCC diagnostic ignored "-Wformat-truncation"
@@ -47,7 +50,9 @@
 #include "nvs.h"
 #include "ops.h"
 #include "shell.h"
-#include "storage.h"
+#include "linux_slot.h"
+#include "linux_setup.h"
+#include "tl_bridge.h"
 #include "sysflow.h"
 #include "sysrom.h"
 #include "usb.h"
@@ -152,8 +157,41 @@ static char s_ent_failed[40]; /* the entry whose pictures could not be looked fo
                                * not usable): its text meanwhile (retried every 5 s) */
 static bool s_logo_on, s_title_on; /* shown as pictures: home_render leaves out their text */
 static char s_bg_preview[96]; /* console 'bg preview': this picture, no text, until a key */
+// Automatic reload history belongs to the current explicit launch.
+static int64_t reload_times[3];
+static unsigned reload_count;
+static bool reload_requested(uint8_t core)
+{
+    // The ops lock covers this probe and the generation reads.
+    static bool missing;
+    static uint32_t last_load;
+    static uint8_t last_core;
+    uint32_t load = ops_generation();
+    if (missing && last_load == load && last_core == core) return false;
+    missing = false;
+    uint32_t faults = ops_fault_generation();
+    int value = shell_creg_r8(0xB0B);
+    if (value < 0 && faults == ops_fault_generation()) {
+        last_load = load;
+        last_core = core;
+        missing = true;
+    }
+    return value == 1;
+}
+
+static bool allow_reload(int64_t now)
+{
+    if (reload_count == 3) {
+        if (now - reload_times[0] < 60000000LL) return false;
+        reload_times[0] = reload_times[1];
+        reload_times[1] = reload_times[2];
+        reload_count--;
+    }
+    reload_times[reload_count++] = now;
+    return true;
+}
+
 static char s_last_rom[260];      /* last launched file (in-game menu: Reset game) */
-static bool s_offer_cont;         /* the game just launched has an automatic state: offer it */
 static int s_last_core = -1;
 
 #define SCREEN_BYTES (ROWS_MAX * ROW_BYTES)
@@ -161,6 +199,12 @@ static int s_last_core = -1;
 static uint8_t (*s_scr)[ROW_BYTES];
 static uint8_t (*s_sent)[ROW_BYTES]; /* what the core shows: a row that differs is sent */
 static uint64_t s_dirty;
+static const uint8_t saver_minutes[] = {0, 1, 5, 15};
+static uint8_t s_saver_delay = 2;
+static bool s_saver, s_wake_release;
+static int64_t s_activity;
+static int s_saver_step;
+static int s_saver_bg = -1;
 static bool s_fine;           /* 1x text (128x37) instead of 2x (64x18) */
 static bool s_enabled = true;
 static bool s_active;         /* menu core seen on the last poll */
@@ -229,6 +273,16 @@ static struct {
 static void ch_open(const char *path, const int *ids, int n, int slot);
 static void ch_render(void);
 static void ch_key(int k);
+/* A library game has existing states: choose before replacing the menu core. */
+static struct {
+    bool open;
+    int core, slot; /* -1 = Play fresh; 0 = Auto */
+    char path[300], title[96];
+    state_slot_t slots[STATE_SLOTS];
+} s_pick;
+static void pick_render(void);
+static bool chooser_open(void) { return s_ch.open || s_pick.open; }
+
 /* A file the core could not run (fl_*): the reason, Game options (the
  * core's per-game options for this ROM, from its kept descriptor), Retry,
  * Back. docs/CORE_PROTOCOL.md "Core options", per-game. */
@@ -371,9 +425,11 @@ static void render_screen(void);
  * sent, also rows nothing was drawn on (a shorter list after a longer one). */
 static void render(void)
 {
-    if (s_bg_preview[0]) { /* nothing over the picture */
+    if (s_saver || s_bg_preview[0]) { /* nothing over the picture */
         memset(s_scr, 0, SCREEN_BYTES);
         memset(s_rg, 0, sizeof s_rg);
+        if (s_saver)
+            put(1 + s_saver_step % (rows()-2), 1 + (s_saver_step * 7) % (cols()-12), "tangLoader", A_DIM, 10);
         dirty_rows();
         return;
     }
@@ -382,7 +438,7 @@ static void render(void)
     /* screens over the home screen and the card browser: the background
      * picture (if one is on) darkened behind all of them (home_render keeps
      * its art column clear) */
-    if (s_mode != M_HOME || pads_is_open() || s_br.open || s_ch.open || s_fl.open)
+    if (s_mode != M_HOME || pads_is_open() || s_br.open || chooser_open() || s_fl.open)
         for (int r = 1; r < rows(); r++)
             for (int c = 0; c < cols(); c++)
                 if (!(s_scr[r][c * 2 + 1] & 0xF0)) s_scr[r][c * 2 + 1] |= 0x80;
@@ -393,7 +449,7 @@ static void render_screen(void)
 {
     memset(s_scr, 0, SCREEN_BYTES);
     memset(s_rg, 0, sizeof s_rg); /* no regions unless the screen sets them */
-    if (s_mode == M_HOME && !pads_is_open() && !s_br.open && !s_ch.open && !s_fl.open) {
+    if (s_mode == M_HOME && !pads_is_open() && !s_br.open && !chooser_open() && !s_fl.open) {
         home_render(); /* its own header (the IP address and USB state are in Settings) */
         return;
     }
@@ -414,6 +470,10 @@ static void render_screen(void)
     }
     if (s_br.open) {
         br_render();
+        return;
+    }
+    if (s_pick.open) {
+        pick_render();
         return;
     }
     if (s_ch.open) {
@@ -509,8 +569,6 @@ static void render_screen(void)
 /* The stored core whose name contains 'needle' (case-insensitive), lowest id
  * first: "menu" is the menu core that games return to. (Files open by the
  * cores' file types: storage_cores_for.) */
-static int s_find_id;
-static const char *s_find_needle;
 static bool has_word(const char *hay, const char *needle)
 {
     size_t n = strlen(needle);
@@ -518,16 +576,12 @@ static bool has_word(const char *hay, const char *needle)
         if (!strncasecmp(hay, needle, n)) return true;
     return false;
 }
-static void find_cb(int id, const core_header_t *h, void *ctx)
-{
-    if (s_find_id < 0 && has_word(h->name, s_find_needle)) s_find_id = id;
-}
 static int find_core(const char *needle)
 {
-    s_find_id = -1;
-    s_find_needle = needle;
-    storage_list(find_cb, NULL);
-    return s_find_id;
+    core_header_t h;
+    for (int id = 0; id <= CORE_ID_MAX; id++)
+        if (storage_header(id, &h) && has_word(h.name, needle)) return id;
+    return -1;
 }
 
 /* A stored core's name for titles: "tangLoader NES" -> "NES". */
@@ -1054,12 +1108,16 @@ static void fl_open(int id, const char *rom, int slot, const char *why)
 }
 
 /* ------------------------------------------------------------------ box art */
+static bool s_art_hide_pending;
+
 static void art_off(void) /* own session */
 {
     char msg[120];
     s_art.on = false;
     s_art.shown = -1;
-    if (!ops_session_begin(msg, sizeof msg)) return;
+    ops_result_t result = ops_session_try(OPS_ART, 0, msg, sizeof msg);
+    s_art_hide_pending = result == OPS_BUSY;
+    if (result != OPS_OK) return;
     shell_reset_state();
     if (shell_present(NULL)) rominfo_art_off();
     ops_session_end();
@@ -1098,16 +1156,19 @@ static bool scrolling(void);
 /* the selection's art, once the keys have rested (s_mx held; released meanwhile) */
 static void art_service(void)
 {
-    if (!s_active || s_br.open || s_ch.open || s_fl.open || pads_is_open() || scrolling()) return;
+    if (s_art_hide_pending) return; /* finish the previous hide before loading its replacement */
+    if (!s_active || s_br.open || chooser_open() || s_fl.open || pads_is_open() || scrolling()) return;
     char dir[260], rom[200], msg[160];
     int sel, px, pw, w, h;
     if (!art_target(dir, sizeof dir, rom, sizeof rom, &sel, &px, &pw)) return;
     if (s_art.shown == sel && s_art.list == s_list_gen) return;
     if (uxQueueMessagesWaiting(s_keys) || esp_timer_get_time() - s_art.last_key < 150000) return;
+    if (!ops_menu_reserve(OPS_ART)) return;
     uint32_t list = s_list_gen;
     if (s_dirty) flush_now();
     xSemaphoreGive(s_mx);
     bool ok = rominfo_art_to_core(dir, rom, px, s_mode == M_HOME ? home_art_y() : art_y(), pw, &w, &h, msg, sizeof msg);
+    ops_menu_release();
     xSemaphoreTake(s_mx, portMAX_DELAY);
     printf("menu: art: %s\n", msg);
     snprintf(s_art.last, sizeof s_art.last, "%s", msg);
@@ -1128,7 +1189,8 @@ static void info_service(void)
     static uint32_t seen;
     uint32_t g = rominfo_gen();
     if (g == seen) return;
-    if (!s_active || s_mode != M_CARD || s_br.open || s_ch.open || pads_is_open() || uxQueueMessagesWaiting(s_keys)) return;
+    if (!s_active || s_mode != M_CARD || s_br.open || chooser_open() || pads_is_open() || uxQueueMessagesWaiting(s_keys)) return;
+    if (!ops_menu_reserve(OPS_INFO)) return;
     seen = g;
     char was[sizeof s_items[0].name] = "", path[260];
     if (s_n) snprintf(was, sizeof was, "%s", s_items[s_sel].name);
@@ -1136,7 +1198,9 @@ static void info_service(void)
     int top = s_top;
     if (s_art.on) art_off();
     s_art.shown = -1;
-    if (!open_dir(path)) return;
+    bool opened = open_dir(path);
+    ops_menu_release();
+    if (!opened) return;
     for (int i = 0; i < s_n; i++)
         if (!strcmp(s_items[i].name, was)) s_sel = i;
     s_top = top <= s_sel ? top : s_sel;
@@ -1277,16 +1341,29 @@ static bool load_menu_core(void)
  * slot >= 0 the save state is loaded straight away (the browser): no
  * "Continue?" prompt. A file the core does not take sends the menu core
  * back with the reason. */
-static bool launch(int id, const char *p, int slot)
+static bool launch_target(int id,const char *p,int slot,const linux_approval *approved);
+static bool launch(int id,const char *p,int slot)
+{
+    return launch_target(id,p,slot,NULL);
+}
+static bool launch_target(int id,const char *p,int slot,const linux_approval *approved)
 {
     char msg[160];
     const char *name = strrchr(p, '/');
     name = name ? name + 1 : p;
     core_header_t ch;
-    if (!p[0]) name = storage_header(id, &ch) ? ch.name : "the core"; /* no file: a core with system ROMs */
+    bool bare = !p[0] && storage_header(id, &ch);
+    if (!p[0]) name = bare ? ch.name : "the core";
+    /* Before replacing the loader, including web Play and the final setup
+     * confirmation. Automatic checker/installer restarts stay in the core. */
+    if ((approved || !strcasecmp(p, TL_NORMAL) || !strcasecmp(p, TL_INSTALL) ||
+         !strcasecmp(p, TL_CHECK) || (bare && linux_slot(id, &ch))) &&
+        !usb_has_full_speed_keyboard()) {
+        snprintf(s_msg, sizeof s_msg, " " LINUX_KEYBOARD_MSG);
+        return false;
+    }
     snprintf(s_msg, sizeof s_msg, " starting %s ...", name);
     render();
-    screen_resend();
     if (s_active) flush_now(); /* only into the menu core: a game core takes stream bytes as its ROM */
     xSemaphoreGive(s_mx);
     /* its system ROMs, from the kept descriptor, before the core is configured
@@ -1323,7 +1400,7 @@ static bool launch(int id, const char *p, int slot)
         return false;
     }
     bool loaded = ops_load(id, false, msg, sizeof msg);
-    bool ok = loaded && card_launch(p, 0x1, msg, sizeof msg); /* core_status[0] = ROM loaded */
+    bool ok = loaded && (approved ? card_setup_install(approved,msg,sizeof msg) : card_launch(p, 0x1, msg, sizeof msg)); /* core_status[0] = ROM loaded */
     const uint8_t *stx;
     const char *sre;
     int ss = card_launch_sets(&stx, &sre);
@@ -1357,8 +1434,8 @@ static bool launch(int id, const char *p, int slot)
         s_active = false;
         return false;
     }
-    snprintf(s_last_rom, sizeof s_last_rom, "%s", p);
-    s_offer_cont = false;
+    reload_count = 0;
+    snprintf(s_last_rom, sizeof s_last_rom, "%s", approved ? TL_NORMAL : p);
     int hw = storage_hwid_from_launch(loaded, ok, card_launch_core_id());
     if (hw >= 0) storage_hwid_note(id, hw); /* this stored core is that hardware core (save-state files name it) */
     if (ok && slot >= 0) { /* pause, load, let go (as the web page does) */
@@ -1379,10 +1456,6 @@ static bool launch(int id, const char *p, int slot)
         }
         printf("menu: browser: %s slot %d: %s\n", name, slot, lok ? "loaded" : m2);
         if (!lok) snprintf(msg, sizeof msg, "%s started, but the state did not load", name);
-    } else if (ok && p[0]) { /* an automatic state from the last time: the in-game menu offers it */
-        state_slot_t sl[STATE_SLOTS];
-        char m2[120];
-        s_offer_cont = state_scan(p, sl, m2, sizeof m2) && sl[STATE_AUTO].used;
     }
     s_last_core = id;
     printf("menu: %s\n", msg);
@@ -1403,11 +1476,31 @@ static struct {
     uint8_t kind;
     int core;
     char name[40];
+    bool linux_start, dos_start;
 } s_left[LEFT_MAX];
 static int s_nl, s_lsel, s_ltop;      /* s_ltop: the first system shown */
 static bool s_focus_r;                /* the right list has the focus */
 static int *s_view, s_nv;             /* the system's games: indices into s_lib.g */
 static int s_view_core = -2;          /* the core s_view was made for (-2 none) */
+static struct {
+    linux_approval request;
+    int id,step;
+    int64_t expires,earliest;
+    bool armed;
+} setup_prompt;
+
+/* The first complete screen write starts the guard. Require a later
+ * neutral poll so input latched during a stalled redraw cannot confirm. */
+static void setup_screen_poll(bool drawn, bool neutral)
+{
+    if (!setup_prompt.step || setup_prompt.armed || !drawn) return;
+    int64_t now = esp_timer_get_time();
+    if (!setup_prompt.earliest) setup_prompt.earliest = now + 500000;
+    else if (neutral && now >= setup_prompt.earliest) setup_prompt.armed = true;
+}
+
+static bool s_view_setup;
+static bool local_input; /* menu task, only true while dispatching hardware keys */
 static bool s_view_start;             /* a "Start <system>" line on top (no files, system ROMs, or not yet asked) */
 static int s_rsel, s_rtop;            /* right list, the Start line counted */
 static struct { int16_t sel, top; } s_pos[CORE_ID_MAX + 1];
@@ -1417,7 +1510,7 @@ static bool s_lib_tried;              /* built (or failed) for s_lib_key: a fail
 static uint32_t s_lib_key[4];
 static char s_lib_note[100];
 static bool s_restart;                /* Restart tangLoader: navigation starts over */
-enum { S_CTRL, S_VOL, S_TEXT, S_CARD0, S_CARD1, S_REFRESH, S_RESTART, S_N };
+enum { S_CTRL, S_VOL, S_OUTPUT, S_TEXT, S_SAVER, S_CARD0, S_CARD1, S_REFRESH, S_RESTART, S_N };
 static struct {
     bool known, have, force;
     char title[96], dir[200], rom[96], sys[40];
@@ -1425,10 +1518,76 @@ static struct {
     int64_t t;
 } s_cont;
 
+/* Applications are not ROM indices. Row zero remains the normal boot. */
+#include "catalog.h"
+static bool have_dos_game;
+static const app_list *app_menu=&default_apps;
+#include "dos_menu.h"
+#include "catalog.inc"
+#include "dos_main.h"
+atomic_flag dos_switch = ATOMIC_FLAG_INIT;
+static uint32_t dos_displayed_crc;
+static const app_list *shortcut_list(void)
+{
+    if (!s_nl || s_left[s_lsel].kind!=L_CORE) return NULL;
+    if (s_left[s_lsel].dos_start && have_dos_game) return &dos_apps;
+    return s_left[s_lsel].linux_start ? app_menu : NULL;
+}
+static const app_entry *shortcut_rows(void)
+{
+    return shortcut_list()==&dos_apps && games ? games->entries : shortcut_list()->entries;
+}
+static int shortcut_count(void)
+{
+    return shortcut_list()==&dos_apps && games ? games->count : shortcut_list()->count;
+}
+// This last row is generated locally, never read from APPS.TSV.
+static bool reinstall_row(int row)
+{
+    return !s_view_setup && shortcut_list()==app_menu && row==app_menu->count;
+}
+static const app_entry *shortcut_row(int row)
+{
+    static const app_entry reinstall={"","Reinstall Linux","Erases Linux files","Partition 3 only"};
+    return reinstall_row(row) ? &reinstall : &shortcut_rows()[row];
+}
+static bool setup_selected(bool reinstall)
+{
+    return reinstall ? reinstall_row(s_rsel) : s_view_setup && s_rsel==0;
+}
+static bool dos_direct;
+static uint32_t dos_generation;
+static bool app_text(void *ctx,const uint8_t *data,size_t len)
+{
+    if (len>=4096 || memchr(data,0,len)) return false;
+    memcpy(ctx,data,len);
+    ((char *)ctx)[len]=0;
+    return true;
+}
+static app_list *read_apps(void)
+{
+    char msg[100];
+    char *buf=heap_caps_calloc(1,4096,MALLOC_CAP_SPIRAM);
+    app_list *list=heap_caps_malloc(sizeof *list,MALLOC_CAP_SPIRAM);
+    if (!buf || !list ||
+        !rominfo_file_read("0:/ROMS/INFO/APPS.TSV",app_text,buf,msg,sizeof msg) ||
+        !parse_apps(buf,list)) {
+        free(list);
+        list=NULL;
+    }
+    free(buf);
+    return list;
+}
+static void set_apps(app_list *next)
+{
+    if (app_menu!=&default_apps) free((void *)app_menu);
+    app_menu=next?next:&default_apps;
+}
 static int right_n(void)
 {
     if (!s_nl) return 0;
     int k = s_left[s_lsel].kind;
+    if (k == L_CORE && shortcut_list()) return s_view_setup ? 1 : shortcut_count() + (shortcut_list()==app_menu);
     return k == L_CORE ? s_nv + s_view_start : k == L_SET ? S_N : 0;
 }
 
@@ -1505,6 +1664,8 @@ static void view_make(void)
 {
     pos_save();
     s_list_gen++;
+    setup_prompt.step=0;
+    s_view_setup=false;
     s_nv = 0, s_view_start = false, s_rsel = s_rtop = 0;
     s_view_core = -2;
     if (!s_nl) return;
@@ -1513,6 +1674,13 @@ static void view_make(void)
         return;
     }
     int id = s_left[s_lsel].core;
+    if (shortcut_list()) {
+        s_view_core = id;
+        uint8_t pending_cid[16];
+        s_view_setup=s_left[s_lsel].linux_start && ((setup_new() && !lease_dirty()) || setup_pending(pending_cid));
+        s_view_start = true;
+        return;
+    }
     core_meta_t m;
     storage_meta_get(id, &m);
     static uint8_t sd[SYSROM_DESC_LEN];
@@ -1536,7 +1704,14 @@ static void view_make(void)
 static void left_cb(int id, const core_header_t *h, void *ctx)
 {
     core_meta_t m;
-    if (s_nl >= LEFT_MAX - 3 || !storage_meta_get(id, &m) || !m.sys[0] || storage_system_core(m.sys) != id) return;
+    if (s_nl >= LEFT_MAX - 3) return;
+    bool installed = linux_slot(id, h);
+    if(installed)for(int i=0;i<s_nl;i++)if(s_left[i].linux_start)return;
+    if (installed) snprintf(m.sys, sizeof m.sys, "Linux");
+    else if (!storage_meta_get(id, &m) || !m.sys[0] || storage_system_core(m.sys) != id) return;
+    s_left[s_nl].linux_start = installed;
+    s_left[s_nl].dos_start = !installed && dos_candidate(id, m.sys, h);
+    if (s_left[s_nl].dos_start) dos_displayed_crc = h->data_crc32;
     s_left[s_nl].kind = L_CORE, s_left[s_nl].core = id;
     snprintf(s_left[s_nl].name, sizeof s_left[s_nl].name, "%s", m.sys);
     s_nl++;
@@ -1586,12 +1761,15 @@ static void home_show(int where)
 
 static const char *set_label(int i, char *t, size_t n)
 {
-    int v = volume_get();
     switch (i) {
     case S_CTRL: snprintf(t, n, "Controllers"); break;
     case S_VOL:
-        if (v) snprintf(t, n, "Volume        < %2d  %+3d dB >", v, (v - 24) * 2);
-        else snprintf(t, n, "Volume        < %2d   mute  >", v);
+        volume_label(t, n);
+        break;
+    case S_OUTPUT: snprintf(t, n, "Audio output  < %s >", audio_route_name(audio_route_get())); break;
+    case S_SAVER:
+        if (s_saver_delay) snprintf(t, n, "Screensaver   < %u min >", saver_minutes[s_saver_delay]);
+        else snprintf(t, n, "Screensaver   < Off >");
         break;
     case S_TEXT: snprintf(t, n, "Text size     < %s >", s_fine ? "small" : "large"); break;
     case S_CARD0: snprintf(t, n, "SD card browser, partition 1"); break;
@@ -1605,6 +1783,13 @@ static const char *set_label(int i, char *t, size_t n)
 static bool home_art(char *dir, size_t dn, char *rom, size_t rn, int *key)
 {
     if (!s_focus_r || !s_nl || s_left[s_lsel].kind != L_CORE || !s_lib_ok) return false;
+    if (!s_view_setup && !reinstall_row(s_rsel) && shortcut_list() && shortcut_list()!=&default_apps) {
+        snprintf(dir,dn,"0:/ROMS");
+        bool dos=shortcut_list()==&dos_apps;
+        snprintf(rom,rn,"%c%s",dos?'D':'L',s_rsel?shortcut_row(s_rsel)->id:"shell");
+        *key=LIB_GAMES_MAX+(dos?APP_MAX:0)+s_rsel;
+        return true;
+    }
     int k = s_rsel - s_view_start;
     if (k < 0 || k >= s_nv) return false;
     const lib_game_t *g = &s_lib.g[s_view[k]];
@@ -1642,6 +1827,22 @@ static void home_pane(int r0, int r1, int c0, int c1)
 
 static void home_render(void)
 {
+    if (setup_prompt.step) {
+        const bool review = setup_prompt.step == 1;
+        const bool reinstall = setup_prompt.request.reinstall;
+        const int width = 52, x = (cols() - width) / 2, y = (rows() - 9) / 2;
+        home_pane(0, 17, 0, 63);
+        for (int i = 0; i < 9; i++) put(y+i, x, "", A_HELP, width);
+        put(y, x, review ? (reinstall ? "  Reinstall Linux                              1/2"
+                                      : "  Linux setup                                  1/2")
+                         : "  Confirm Linux installation                   2/2", A_SELDIM, width);
+        put(y+2, x, "  SD card partition 3  (16 GiB)", A_TITLE, width);
+        put(y+3, x, reinstall ? "  Erases ALL Linux files, including /root." : "  Installing Linux erases all data on it.", A_TITLE, width);
+        put(y+5, x, review ? "  Press RIGHT to review before installing"
+                           : "  Press A or Enter to erase and install Linux", A_SEL, width);
+        put(y+7, x, "  B or Esc cancels", A_HELP, width);
+        return;
+    }
     char t[200];
     const int kind = s_nl ? s_left[s_lsel].kind : L_SET;
     const bool core = kind == L_CORE;
@@ -1702,8 +1903,13 @@ static void home_render(void)
         int k = s_rtop + i, r = gr0 + i;
         uint8_t a = k == s_rsel && s_focus_r ? A_SEL : A_ITEM;
         if (kind == L_SET) set_label(k, t + 1, sizeof t - 1), t[0] = ' ';
+        else if (shortcut_list() && !s_view_setup) {
+            snprintf(t, sizeof t, " %s", shortcut_row(k)->title);
+            if (!k && a != A_SEL) a = A_CORE;
+        }
         else if (s_view_start && k == 0) {
-            snprintf(t, sizeof t, " Start %s", s_left[s_lsel].name);
+            snprintf(t, sizeof t, s_view_setup ?
+                (setup_new() ? " Set up %s" : " Continue %s") : " Start %s",s_left[s_lsel].name);
             if (a != A_SEL) a = A_CORE;
         } else {
             int gi = s_view[k - s_view_start];
@@ -1728,8 +1934,8 @@ static void home_render(void)
     } else if (kind == L_CONT) {
         if (!s_cont.known) put(gr0, g0, " Looking for the last game ...", A_ITEM, gw);
         else if (!s_cont.have) {
-            put(gr0, g0, " Nothing to continue yet: Exit to menu", A_ITEM, gw);
-            put(gr0 + 1, g0, " in a game saves its place.", A_ITEM, gw);
+            put(gr0, g0, " No resume point yet. Choose", A_ITEM, gw);
+            put(gr0 + 1, g0, " Save & exit in a game to make one.", A_ITEM, gw);
         } else {
             char age[32];
             state_age(s_cont.t, age, sizeof age);
@@ -1767,7 +1973,16 @@ static void home_render(void)
     const int d0 = s_fine ? hc(46) : 0, dw = s_fine ? hce(62) - d0 + 1 : 22;
     const int dr0 = s_fine ? hr(13) : rg_row[RG_DETAIL], dr1 = s_fine ? hre(15) : dr0 + 3;
     const uint8_t dbg = s_fine ? 0 : 0x80; /* region cells: the pane's darkening themselves */
-    if (core && s_focus_r && s_rsel >= s_view_start && s_nv) {
+    if (core && s_focus_r && !s_view_setup && shortcut_list()) {
+        if (!s_fine) {
+            region(RG_DETAIL, TS_12, 740, 428, 22, 4);
+            for (int r = dr0; r <= dr1; r++) put(r, 0, "", dbg, dw);
+        }
+        put(dr0, d0, shortcut_row(s_rsel)->title, A_ITEM | dbg, dw);
+        put(dr0+1, d0, shortcut_row(s_rsel)->hint, A_YEAR | dbg, dw);
+        put(dr0+2, d0, shortcut_row(s_rsel)->category, A_DIM | dbg, dw);
+        if (dr0+3<=dr1) put(dr0+3, d0, reinstall_row(s_rsel) ? "Local setup only" : s_rsel ? "Quit to loader" : shortcut_list()==&dos_apps ? "Normal FreeDOS boot" : "Type guide for help", A_DIM | dbg, dw);
+    } else if (core && s_focus_r && s_rsel >= s_view_start && s_nv) {
         const lib_game_t *g = &s_lib.g[s_view[s_rsel - s_view_start]];
         const rom_info_t *e = &g->ri;
         int line = dr0;
@@ -1799,11 +2014,13 @@ static void home_render(void)
         put(rg_row[RG_MSG], 0, msg, A_MSG, 84);
     }
     const char *help;
-    if (!s_focus_r)
+    if (core && s_left[s_lsel].linux_start && !s_msg[0] && !usb_has_full_speed_keyboard())
+        help = " " LINUX_KEYBOARD_MSG;
+    else if (!s_focus_r)
         help = core ? " Up/Down system   A or Right: its games" : kind == L_SET ? " Up/Down pick   A or Right: open"
              : kind == L_CONT ? " Up/Down pick   A continue" : " Up/Down pick   A open";
     else if (kind == L_SET)
-        help = s_rsel == S_VOL || s_rsel == S_TEXT ? " Left/Right change   B back" : " Up/Down pick   A choose   B or Left back";
+        help = s_rsel == S_VOL || s_rsel == S_OUTPUT || s_rsel == S_TEXT || s_rsel == S_SAVER ? " Left/Right change   B back" : " Up/Down pick   A choose   B or Left back";
     else help = " Up/Down pick   A play   B or Left back";
     if (s_fine) put(hre(17), hc(1), help, A_DIM, cols() - hc(1));
     else {
@@ -1819,17 +2036,83 @@ static void home_render(void)
 /* a core without files (DOSPGA), or one with system ROMs started bare (CoCo BASIC) */
 static void start_core(int id)
 {
+    bool dos=s_left[s_lsel].dos_start && have_dos_game;
+    if (shortcut_list()==app_menu) {
+        core_header_t h;
+        if (!storage_header(id, &h) || !linux_slot(id, &h)) {
+            snprintf(s_msg, sizeof s_msg, " Linux core changed. Select it again.");
+            return;
+        }
+        if (!usb_has_full_speed_keyboard()) {
+            snprintf(s_msg, sizeof s_msg, " " LINUX_KEYBOARD_MSG);
+            return;
+        }
+        bool reinstall=reinstall_row(s_rsel);
+        if(s_view_setup || reinstall){
+            if(!local_input){
+                snprintf(s_msg,sizeof s_msg," Use a local keyboard or gamepad for setup");
+                return;
+            }
+            char reason[120]={0};
+            linux_approval request={.reinstall=reinstall};
+            xSemaphoreGive(s_mx);
+            int ok=card_setup_preview(&request,reason,sizeof reason);
+            xSemaphoreTake(s_mx,portMAX_DELAY);
+            if(!ok || !s_active || !s_focus_r || !s_nl || s_left[s_lsel].core!=id ||
+               !s_left[s_lsel].linux_start || !setup_selected(reinstall)){
+                snprintf(s_msg,sizeof s_msg," %.110s",ok?"Select Linux again":reason);
+                return;
+            }
+            if(ok==2){
+                launch(id,TL_NORMAL,-1);
+                return;
+            }
+            setup_prompt.request=request;
+            setup_prompt.id=id;
+            setup_prompt.expires=esp_timer_get_time()+30000000;
+            setup_prompt.earliest=0;
+            setup_prompt.armed=false;
+            setup_prompt.step=1;
+            s_msg[0]=0;
+            return;
+        }
+        const char *app = shortcut_row(s_rsel)->id;
+        if (launch(id, TL_NORMAL, -1)) tl_launch_set(app);
+        return;
+    }
     char msg[160];
     static uint8_t sd[SYSROM_DESC_LEN];
-    if (storage_sys_get(id, sd)) { /* a core with system ROMs starts as a launch with no file */
+    if (!dos && storage_sys_get(id, sd)) { /* a core with system ROMs starts as a launch with no file */
         launch(id, "", -1);
         return;
     }
     snprintf(s_msg, sizeof s_msg, " starting %s ...", s_left[s_lsel].name);
     render();
     if (s_active) flush_now();
+    unsigned row=s_rsel;
+    dos_target target={0};
+    if(dos && row){
+        if(row>=(unsigned)shortcut_count())return;
+        if(!games)return;
+        target=games->targets[row];
+    }
+    if (dos) {
+        if (!dos_try_begin()) {
+            snprintf(s_msg,sizeof s_msg," Core manager busy. Try again.");
+            return;
+        }
+        if (!dos_still_main(id, dos_displayed_crc)) {
+            dos_end();
+            snprintf(s_msg,sizeof s_msg," DOS core changed. Select it again.");
+            return;
+        }
+    }
     xSemaphoreGive(s_mx);
-    bool ok = ops_load(id, false, msg, sizeof msg);
+    bool ok = !dos || dos_prepare(row?target.path:NULL,target.args,msg,sizeof msg);
+    if (ok) ok=ops_load(id,false,msg,sizeof msg);
+    dos_direct=ok && dos && row;
+    dos_generation=ops_generation();
+    if (dos) dos_end();
     xSemaphoreTake(s_mx, portMAX_DELAY);
     snprintf(s_msg, sizeof s_msg, " %s", msg);
     if (!ok) return;
@@ -1924,6 +2207,22 @@ static void set_choose(int k)
     case S_VOL:
         if (k == MENU_KEY_LEFT || k == MENU_KEY_RIGHT) volume_set(volume_get() + (k == MENU_KEY_RIGHT ? 1 : -1));
         break;
+    case S_OUTPUT:
+        if (!audio_route_set(1 + (audio_route_get() - 1 + (k == MENU_KEY_LEFT ? 2 : 1)) % 3))
+            snprintf(s_msg, sizeof s_msg, " Could not save audio output");
+        break;
+    case S_SAVER: {
+        uint8_t next = (s_saver_delay + (k == MENU_KEY_LEFT ? 3 : 1)) % 4;
+        nvs_handle_t h;
+        bool ok = nvs_open("tl", NVS_READWRITE, &h) == ESP_OK;
+        if (ok) {
+            ok = nvs_set_u8(h, "saver_delay", next) == ESP_OK && nvs_commit(h) == ESP_OK;
+            nvs_close(h);
+        }
+        if (ok) s_saver_delay = next;
+        else snprintf(s_msg, sizeof s_msg, " Could not save screensaver setting");
+        break;
+    }
     case S_TEXT: set_fine_locked(!s_fine); break;
     case S_CARD0:
     case S_CARD1:
@@ -1956,12 +2255,105 @@ static void set_choose(int k)
     }
 }
 
+static void pick_label(int slot, char *out, size_t n)
+{
+    if (slot < 0) snprintf(out, n, "Play fresh");
+    else if (slot == STATE_AUTO) snprintf(out, n, "Continue from Auto");
+    else snprintf(out, n, "Continue from slot %d", slot);
+}
+
+static void pick_render(void)
+{
+    int w = cols();
+    put(2, 0, s_pick.title, A_PATH, w);
+    for (int slot = -1; slot < STATE_SLOTS; slot++) {
+        char label[40], age[32] = "", line[100];
+        bool used = slot < 0 || s_pick.slots[slot].used;
+        if (!used) snprintf(age, sizeof age, "empty");
+        else if (slot >= 0) state_age(s_pick.slots[slot].time, age, sizeof age);
+        pick_label(slot, label, sizeof label);
+        snprintf(line, sizeof line, " %-22s %s", label, age);
+        put(5 + slot, 0, line, slot == s_pick.slot ? A_SEL : used ? A_ITEM : A_DIM, w);
+    }
+    put(rows() - 1, 0, " Up/Down choose   A start   B back", A_HELP, w);
+}
+
+static void pick_key(int k)
+{
+    if (k == MENU_KEY_BACK || k == MENU_KEY_LEFT) s_pick.open = false;
+    else if (k == MENU_KEY_SELECT || k == MENU_KEY_RIGHT) {
+        s_pick.open = false;
+        launch(s_pick.core, s_pick.path, s_pick.slot);
+    } else if (k == MENU_KEY_UP || k == MENU_KEY_DOWN || k == MENU_KEY_NEXT) {
+        do {
+            s_pick.slot += k == MENU_KEY_UP ? -1 : 1;
+            if (s_pick.slot < -1) s_pick.slot = STATE_SLOTS - 1;
+            if (s_pick.slot >= STATE_SLOTS) s_pick.slot = -1;
+        } while (s_pick.slot >= 0 && !s_pick.slots[s_pick.slot].used);
+    }
+    render();
+}
+
+static void library_play(int core, const char *path, const char *title)
+{
+    char msg[120];
+    snprintf(s_pick.title, sizeof s_pick.title, "%s", title);
+    xSemaphoreGive(s_mx);
+    bool read = state_scan(path, s_pick.slots, msg, sizeof msg);
+    xSemaphoreTake(s_mx, portMAX_DELAY);
+    if (!read) {
+        snprintf(s_msg, sizeof s_msg, " Could not check saves: %.88s", msg);
+        return;
+    }
+    for (int i = 0; i < STATE_SLOTS; i++) {
+        if (!s_pick.slots[i].used) continue;
+        s_pick.slot = s_pick.slots[STATE_AUTO].used ? STATE_AUTO : -1;
+        s_pick.core = core;
+        snprintf(s_pick.path, sizeof s_pick.path, "%s", path);
+        if (s_art.on) art_off();
+        s_pick.open = true;
+        return;
+    }
+    launch(core, path, -1);
+}
+
 static void home_key(int k)
 {
     if (k == MENU_KEY_NEXT) k = MENU_KEY_DOWN;
     s_msg[0] = 0;
     if (!s_nl) return;
     const int kind = s_left[s_lsel].kind, n = right_n();
+    if(setup_prompt.step){
+        int step=setup_prompt.step;
+        setup_prompt.step=0;
+        int id=setup_prompt.id;
+        int64_t now=esp_timer_get_time();
+        if(local_input &&
+           s_focus_r && kind==L_CORE && s_left[s_lsel].linux_start &&
+           setup_selected(setup_prompt.request.reinstall) &&
+           s_left[s_lsel].core==id && now<setup_prompt.expires){
+            /* Consume an early confirmation without queuing it or extending
+             * either deadline. Back and unexpected keys still cancel. */
+            if(!setup_prompt.armed &&
+               ((step==1 && k==MENU_KEY_RIGHT) || (step==2 && k==MENU_KEY_SELECT))){
+                setup_prompt.step=step;
+                return;
+            }
+            if(step==1 && k==MENU_KEY_RIGHT){
+                setup_prompt.earliest=0;
+                setup_prompt.armed=false;
+                setup_prompt.step=2;
+                return;
+            }
+            if(step==2 && k==MENU_KEY_SELECT){
+                linux_approval approved=setup_prompt.request;
+                launch_target(id,TL_INSTALL,-1,&approved);
+                return;
+            }
+        }
+        snprintf(s_msg,sizeof s_msg," Linux setup cancelled");
+        return;
+    }
     if (!s_focus_r) {
         switch (k) {
         case MENU_KEY_UP: s_lsel = (s_lsel + s_nl - 1) % s_nl, view_make(); break;
@@ -1982,12 +2374,12 @@ static void home_key(int k)
     case MENU_KEY_UP: if (n) s_rsel = (s_rsel + n - 1) % n; break;
     case MENU_KEY_DOWN: if (n) s_rsel = (s_rsel + 1) % n; break;
     case MENU_KEY_LEFT:
-        if (kind == L_SET && (s_rsel == S_VOL || s_rsel == S_TEXT)) set_choose(k);
+        if (kind == L_SET && (s_rsel == S_VOL || s_rsel == S_OUTPUT || s_rsel == S_TEXT || s_rsel == S_SAVER)) set_choose(k);
         else s_focus_r = false;
         break;
     case MENU_KEY_BACK: s_focus_r = false; break;
     case MENU_KEY_RIGHT:
-        if (kind == L_SET && (s_rsel == S_VOL || s_rsel == S_TEXT)) set_choose(k);
+        if (kind == L_SET && (s_rsel == S_CTRL || s_rsel == S_VOL || s_rsel == S_OUTPUT || s_rsel == S_TEXT || s_rsel == S_SAVER)) set_choose(k);
         break;
     case MENU_KEY_SELECT:
         if (kind == L_SET) {
@@ -1995,7 +2387,7 @@ static void home_key(int k)
         } else if (kind == L_CORE && n) {
             int id = s_left[s_lsel].core;
             pos_save();
-            if (s_view_start && s_rsel == 0) start_core(id);
+            if (shortcut_list() || (s_view_start && s_rsel == 0)) start_core(id);
             else {
                 char p[300];
                 lib_path(&s_lib, s_view[s_rsel - s_view_start], p, sizeof p);
@@ -2004,7 +2396,7 @@ static void home_key(int k)
                     int a = arc_core_for(s_lib.g[s_view[s_rsel - s_view_start]].ri.file, NULL);
                     if (a >= 0) id = a;
                 }
-                launch(id, p, -1);
+                library_play(id, p, s_lib.g[s_view[s_rsel - s_view_start]].ri.name);
             }
         }
         break;
@@ -2015,7 +2407,7 @@ static void home_key(int k)
  * folders or the ROM info changed, or on Refresh (s_mx held; released meanwhile) */
 static void lib_service(void)
 {
-    if (!s_active || s_mode != M_HOME || s_br.open || s_ch.open || s_fl.open || pads_is_open()) return;
+    if (!s_active || s_mode != M_HOME || s_br.open || chooser_open() || s_fl.open || pads_is_open()) return;
     uint32_t key[4] = {storage_gen(), rominfo_gen(), sysrom_gen(), storage_sets_gen()};
     /* A failed read (no card, card being changed) is tried again every 3 s
      * while the home screen is up, so a card inserted in the menu appears. */
@@ -2024,13 +2416,18 @@ static void lib_service(void)
      * (one short command). Gone or changed: the library goes, and the retry
      * above reads whatever card is put in. */
     if (s_lib_ok && s_lib_tried && !s_lib_force && esp_timer_get_time() - s_chk_t > 2000000 && !uxQueueMessagesWaiting(s_keys)) {
+        if (!ops_menu_reserve(OPS_LIBRARY)) return;
         s_chk_t = esp_timer_get_time();
         xSemaphoreGive(s_mx);
         int c = card_check();
+        ops_menu_release();
         xSemaphoreTake(s_mx, portMAX_DELAY);
         if (c == 0) {
             printf("menu: the SD card was removed or changed\n");
             if (s_art.on) art_off();
+            free(games); games=NULL;
+            set_apps(NULL);
+            have_dos_game=false;
             s_lib_ok = false;
             s_lib_t = esp_timer_get_time();
             snprintf(s_lib_note, sizeof s_lib_note, " No SD card. Insert one: the library is read again by itself.");
@@ -2053,6 +2450,7 @@ static void lib_service(void)
         snprintf(dir, sizeof dir, "%s", s_lib.dirs[s_lib.g[s_view[k]].dir]);
         snprintf(file, sizeof file, "%s", s_lib.g[s_view[k]].ri.file);
     }
+    if (!ops_menu_reserve(OPS_LIBRARY)) return;
     bool focus = s_focus_r;
     s_lib_force = false;
     if (s_art.on) art_off();
@@ -2066,7 +2464,14 @@ static void lib_service(void)
     s_lib_ok = false; /* the arrays are rewritten while the lock is free */
     xSemaphoreGive(s_mx);
     int n = rominfo_library_build(&s_lib, msg, sizeof msg);
+    app_list *next_apps=n>=0?read_apps():NULL;
+    dos_list *next_games=n>=0?read_dos():NULL;
+    bool dos_ready=n>=0 && dos_installed();
+    ops_menu_release();
     xSemaphoreTake(s_mx, portMAX_DELAY);
+    free(games); games=next_games;
+    set_apps(next_apps);
+    have_dos_game=dos_ready && next_games;
     memcpy(s_lib_key, key, sizeof key);
     s_lib_tried = true;
     s_lib_t = esp_timer_get_time();
@@ -2098,7 +2503,47 @@ static void lib_service(void)
  * as that, and not tried again for this image. (s_mx held; released meanwhile) */
 static bool s_disc_failed[CORE_ID_MAX + 1];
 static uint32_t s_disc_gen[CORE_ID_MAX + 1];
-bool menu_arcade_failed(int id) { return id >= 0 && id <= CORE_ID_MAX && s_disc_failed[id] && s_disc_gen[id] == storage_gen(); }
+/* Discovery can fail without writing any set list. Publish those status
+ * changes to the web catalog without triggering another storage scan. */
+static portMUX_TYPE s_disc_lock = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t s_disc_revision;
+
+uint32_t menu_discovery_gen(void)
+{
+    portENTER_CRITICAL(&s_disc_lock);
+    uint32_t revision = s_disc_revision;
+    portEXIT_CRITICAL(&s_disc_lock);
+    return revision;
+}
+
+bool menu_arcade_failed(int id)
+{
+    if (id < 0 || id > CORE_ID_MAX) return false;
+    uint32_t gen = storage_gen();
+    portENTER_CRITICAL(&s_disc_lock);
+    bool failed = s_disc_failed[id] && s_disc_gen[id] == gen;
+    portEXIT_CRITICAL(&s_disc_lock);
+    return failed;
+}
+
+static void discovery_result(int id, bool failed)
+{
+    uint32_t gen = storage_gen();
+    portENTER_CRITICAL(&s_disc_lock);
+    if (failed != s_disc_failed[id] || (failed && s_disc_gen[id] != gen)) s_disc_revision++;
+    s_disc_gen[id] = gen;
+    s_disc_failed[id] = failed;
+    portEXIT_CRITICAL(&s_disc_lock);
+}
+
+static void discovery_retry(void)
+{
+    portENTER_CRITICAL(&s_disc_lock);
+    memset(s_disc_failed, 0, sizeof s_disc_failed);
+    s_disc_revision++;
+    portEXIT_CRITICAL(&s_disc_lock);
+}
+
 /* A new core's system-ROM answer (sysrom.h), read the way a launch reads it:
  * loaded, held, the descriptor at 0xF00 read, the menu core back. "None"
  * is kept too, so the question is not asked again for this image. A core
@@ -2128,8 +2573,7 @@ static void sys_discover(int id)
     bool ok = false;
     if (sys == 0) storage_sys_put(id, NULL), ok = true;
     else if (sys > 0 && sysrom_parse(sd, sizeof sd, (sysrom_t[SYSROM_MAX]){0}, SYSROM_MAX) >= 0) storage_sys_put(id, sd), ok = true;
-    if (ok) s_disc_failed[id] = false;
-    else s_disc_failed[id] = true, s_disc_gen[id] = storage_gen();
+    discovery_result(id, !ok);
     snprintf(s_msg, sizeof s_msg, "%s", ok ? "" : " A core could not be set up; tried again after Refresh library");
     if (!back) snprintf(s_msg, sizeof s_msg, " %s set up, but the menu core could not be loaded back", name);
     s_active = false; /* a fresh menu core: the poll redraws it */
@@ -2137,14 +2581,14 @@ static void sys_discover(int id)
 
 static void arcade_service(void)
 {
-    if (!s_active || s_mode != M_HOME || s_br.open || s_ch.open || s_fl.open || pads_is_open()) return;
+    if (!s_active || s_mode != M_HOME || s_br.open || chooser_open() || s_fl.open || pads_is_open()) return;
     if (uxQueueMessagesWaiting(s_keys)) return;
     /* this runs between every key: the cores are looked at again only after
      * a change to them or to a kept list, or Refresh library */
     static uint32_t idle_key[2];
     static bool idle;
     uint32_t key[2] = {storage_gen(), storage_sets_gen()};
-    if (s_lib_force) memset(s_disc_failed, 0, sizeof s_disc_failed), idle = false; /* Refresh library: try again */
+    if (s_lib_force) discovery_retry(), idle = false; /* Refresh library: try again */
     if (idle && !memcmp(key, idle_key, sizeof key)) return;
     int id = -1;
     core_header_t h;
@@ -2208,9 +2652,7 @@ static void arcade_service(void)
     bool back = load_menu_core();
     xSemaphoreTake(s_mx, portMAX_DELAY);
     bool kept = state != STORAGE_SETS_NONE && storage_sets_put(id, state, reason, text);
-    if (kept) s_disc_failed[id] = false;
-    else /* not read, or read but not saved: pending, and not loaded again until Refresh library or a change to the cores */
-        s_disc_failed[id] = true, s_disc_gen[id] = storage_gen();
+    discovery_result(id, !kept);
     if (sys == 0) storage_sys_put(id, NULL);
     else if (sys > 0 && sysrom_parse(sd, sizeof sd, (sysrom_t[SYSROM_MAX]){0}, SYSROM_MAX) > 0) storage_sys_put(id, sd);
     if (state != STORAGE_SETS_NONE && !kept)
@@ -2240,7 +2682,7 @@ static bool s_bg_more;      /* a load has more to do: the task loop does not wai
 static bool bg_write(int slot) /* own session */
 {
     char msg[120];
-    if (!ops_session_begin(msg, sizeof msg)) return false;
+    if (ops_session_try(OPS_BG, 0, msg, sizeof msg) != OPS_OK) return false;
     shell_reset_state();
     bool ok = shell_present(NULL) && bg_show(slot, s_bg_dim);
     ops_session_end();
@@ -2252,7 +2694,7 @@ static bool bg_write(int slot) /* own session */
 static bool ent_write(int e)
 {
     char msg[120];
-    if (!ops_session_begin(msg, sizeof msg)) return false;
+    if (ops_session_try(OPS_BG, 0, msg, sizeof msg) != OPS_OK) return false;
     shell_reset_state();
     const bg_img_t *l = e >= 0 ? bg_logo(e) : NULL, *t = e >= 0 ? bg_title(e) : NULL;
     bool lo = l && l->ok, ti = t && t->ok;
@@ -2283,6 +2725,59 @@ void menu_bg_dim(int d)
     xSemaphoreGive(s_mx);
 }
 
+/* Record controller polling intervals. This measures time the
+ * controller was blind to a new input, not button-to-photon latency.
+ * Only compare samples from the same FPGA lifetime and screen type. */
+static struct ui_sample {
+    int64_t last, gap, peak;
+    unsigned polls;
+} s_ui[2];
+static int64_t s_osd_open_us = -1, s_home_started, s_bg_ready_us = -1;
+static portMUX_TYPE s_ui_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static int64_t s_window_last[2], s_window_peak[2];
+
+void menu_window_reset(void)
+{
+    portENTER_CRITICAL(&s_ui_lock);
+    memset(s_window_last, 0, sizeof s_window_last);
+    memset(s_window_peak, 0, sizeof s_window_peak);
+    portEXIT_CRITICAL(&s_ui_lock);
+}
+
+static void ui_sample(bool game, bool new_run)
+{
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&s_ui_lock);
+    struct ui_sample *u = &s_ui[game];
+    if (new_run) {
+        *u = (struct ui_sample){0};
+        if (game) s_osd_open_us = -1; /* keep the last result through return to the loader */
+    }
+    if (!new_run && s_window_last[game] && now - s_window_last[game] > s_window_peak[game])
+        s_window_peak[game] = now - s_window_last[game];
+    s_window_last[game] = now;
+    u->gap = u->last ? now - u->last : 0;
+    u->last = now;
+    if (u->gap > u->peak) u->peak = u->gap;
+    u->polls++;
+    portEXIT_CRITICAL(&s_ui_lock);
+}
+
+void menu_ui_times(char *out, size_t n)
+{
+    portENTER_CRITICAL(&s_ui_lock);
+    struct ui_sample home = s_ui[0], game = s_ui[1];
+    int64_t osd = s_osd_open_us, bg = s_bg_ready_us;
+    int64_t wh = s_window_peak[0], wg = s_window_peak[1];
+    portEXIT_CRITICAL(&s_ui_lock);
+    snprintf(out, n, "{\"home_polls\":%u,\"home_gap_us\":%lld,\"home_peak_us\":%lld,"
+             "\"game_polls\":%u,\"game_gap_us\":%lld,\"game_peak_us\":%lld,"
+             "\"home_window_us\":%lld,\"game_window_us\":%lld,"
+             "\"osd_open_us\":%lld,\"first_background_us\":%lld}",
+             home.polls, home.gap, home.peak, game.polls, game.gap, game.peak, wh, wg, osd, bg);
+}
+
 /* s_mx held; released while the card is read */
 static void bg_service(void)
 {
@@ -2294,11 +2789,11 @@ static void bg_service(void)
         bg_forget();
         s_bg_shown = -2, s_ent_shown = -2;
     }
-    bool home = s_mode == M_HOME && !s_br.open && !s_ch.open && !s_fl.open && !pads_is_open() && !s_bg_preview[0];
+    bool home = s_mode == M_HOME && !s_br.open && !chooser_open() && !s_fl.open && !pads_is_open() && !s_bg_preview[0];
     if (!home && s_ent_shown != -1 && s_ent_shown != -3) { /* logo and title belong to the plain home screen */
         if (ent_write(-1)) s_ent_shown = -3;
     }
-    if (s_mode != M_HOME || s_br.open || s_ch.open || s_fl.open || pads_is_open()) return;
+    if (s_mode != M_HOME || s_br.open || chooser_open() || s_fl.open || pads_is_open()) return;
     if (uxQueueMessagesWaiting(s_keys) || scrolling()) return;
     const char *name = s_nl ? s_left[s_lsel].name : "";
     if (s_nl) bg_path(name, s_bg_path, sizeof s_bg_path); /* a system's, or Continue's, Settings' ... */
@@ -2315,7 +2810,17 @@ static void bg_service(void)
         }
     }
     int slot = bg_slot(want);
-    if (slot != s_bg_shown && bg_write(slot)) s_bg_shown = slot; /* the wanted one, or none until it is in */
+    int display = slot < 0 && home && !bg_missing(want) ? BG_LOADING : slot;
+    if (display != s_bg_shown && bg_write(display)) {
+        s_bg_shown = display;
+        if (home && display >= 0 && s_home_started) {
+            int64_t elapsed = esp_timer_get_time() - s_home_started;
+            portENTER_CRITICAL(&s_ui_lock);
+            s_bg_ready_us = elapsed;
+            portEXIT_CRITICAL(&s_ui_lock);
+            s_home_started = 0;
+        } else if (home && display == -1) s_home_started = 0;
+    }
     int64_t now = esp_timer_get_time(), rest = now - s_art.last_key;
     if (now < s_bg_retry) return;
     char msg[160];
@@ -2341,9 +2846,11 @@ static void bg_service(void)
     if (ent_load >= 0) {
         char en[40];
         snprintf(en, sizeof en, "%s", s_left[ent_load].name);
+        if (!ops_menu_reserve(OPS_BG)) return;
         int keep = s_ent_shown;
         xSemaphoreGive(s_mx);
         int r = bg_ent_load(en, keep, msg, sizeof msg);
+        ops_menu_release();
         xSemaphoreTake(s_mx, portMAX_DELAY);
         printf("menu: pictures: %s\n", msg);
         s_bg_more = true; /* the next pass soon: its background, or the next entry */
@@ -2357,10 +2864,12 @@ static void bg_service(void)
         return;
     }
     if (!target[0]) return;
+    if (!ops_menu_reserve(OPS_BG)) return;
     int keep = s_bg_shown;
     s_bg_more = false;
     xSemaphoreGive(s_mx);
     int r = bg_step(target, BG_CHUNK, keep, msg, sizeof msg);
+    ops_menu_release();
     xSemaphoreTake(s_mx, portMAX_DELAY);
     s_bg_more = r == BG_MORE;
     if (r == BG_DONE || r == BG_MISSING) printf("menu: background: %s\n", msg);
@@ -2373,7 +2882,7 @@ static void bg_service(void)
 /* Continue: the newest automatic state on the card (s_mx held; released meanwhile) */
 static void cont_service(void)
 {
-    if (s_cont.known || !s_active || s_mode != M_HOME || s_br.open || s_ch.open || s_fl.open || pads_is_open()) return;
+    if (s_cont.known || !s_active || s_mode != M_HOME || s_br.open || chooser_open() || s_fl.open || pads_is_open()) return;
     if (uxQueueMessagesWaiting(s_keys)) return;
     static state_game_t *g;
     static int cap;
@@ -2421,6 +2930,7 @@ static const char *home_sel_name(char *name, size_t n)
     int kind = s_left[s_lsel].kind;
     if (!s_focus_r) snprintf(name, n, "%s", s_left[s_lsel].name);
     else if (kind == L_SET) set_label(s_rsel, name, n);
+    else if (kind == L_CORE && shortcut_list()) snprintf(name, n, "%s", s_view_setup ? (setup_new() ? "Set up Linux" : "Continue Linux") : shortcut_row(s_rsel)->title);
     else if (kind == L_CORE && s_view_start && s_rsel == 0) snprintf(name, n, "Start %s", s_left[s_lsel].name);
     else if (kind == L_CORE && s_lib_ok && s_rsel - s_view_start < s_nv) snprintf(name, n, "%s", s_lib.g[s_view[s_rsel - s_view_start]].ri.name);
     return name;
@@ -2436,6 +2946,10 @@ static void act(int k)
     }
     if (s_br.open) {
         br_key(k);
+        return;
+    }
+    if (s_pick.open) {
+        pick_key(k);
         return;
     }
     if (s_ch.open) {
@@ -2510,6 +3024,26 @@ static void act(int k)
 }
 
 /* ------------------------------------------------------------------ poll / flush */
+/* One writer (menu task). Publish a complete OSD-exit sample after the
+ * replacement menu's text and layout have both reached the core. */
+static struct return_sample {
+    int64_t start, battery, state, lookup, loaded, text;
+    int spi_khz;
+} s_return, s_last_return;
+static portMUX_TYPE s_return_lock = portMUX_INITIALIZER_UNLOCKED;
+
+void menu_return_times(char *out, size_t n)
+{
+    portENTER_CRITICAL(&s_return_lock);
+    struct return_sample r = s_last_return;
+    portEXIT_CRITICAL(&s_return_lock);
+    snprintf(out, n, "{\"available\":%s,\"start_us\":%lld,\"battery_ms\":%lld,"
+             "\"state_ms\":%lld,\"lookup_ms\":%lld,\"load_ms\":%lld,\"first_text_ms\":%lld,\"direct_spi_khz\":%d}",
+             r.text ? "true" : "false", r.start, (r.battery - r.start) / 1000,
+             (r.state - r.battery) / 1000, (r.lookup - r.state) / 1000,
+             (r.loaded - r.lookup) / 1000, (r.text - r.start) / 1000, r.spi_khz);
+}
+
 static bool flush(void)
 {
     uint8_t chunk[512];
@@ -2517,6 +3051,24 @@ static bool flush(void)
         uint64_t m = 3ULL << r;
         if (!(s_dirty & m)) continue;
         int n = r + 1 < ROWS_MAX ? 2 : 1;
+        /* During imports trim unchanged whole cells. A fresh core still
+         * gets the normal full refresh. Keep a failed pair dirty for retry. */
+        if (card_importing() && s_dirty != ~0ULL) {
+            for (int j = r; j < r + n; j++) {
+                uint8_t *now = s_scr[j], *old = s_sent[j];
+                int lo = 0, hi = ROW_BYTES;
+                while (lo < hi && now[lo] == old[lo]) lo++;
+                if (lo == hi) continue;
+                while (hi > lo && now[hi-1] == old[hi-1]) hi--;
+                lo &= ~1;
+                hi = (hi + 1) & ~1;
+                memcpy(chunk, now + lo, hi - lo);
+                if (!shell_stream_to_core(j * ROW_BYTES + lo, chunk, hi - lo)) return false;
+                memcpy(old + lo, chunk, hi - lo);
+            }
+            s_dirty &= ~m;
+            continue;
+        }
         memcpy(chunk, s_scr[r], ROW_BYTES * n);
         if (!shell_stream_to_core((uint32_t)r * ROW_BYTES, chunk, ROW_BYTES * n)) return false;
         memcpy(s_sent[r], chunk, ROW_BYTES * n);
@@ -2534,6 +3086,13 @@ static bool flush(void)
         s_rg_sent[k] = *g;
     }
     s_dirty &= ~RG_DIRTY;
+    if (s_return.loaded && s_active) {
+        s_return.text = esp_timer_get_time();
+        portENTER_CRITICAL(&s_return_lock);
+        s_last_return = s_return;
+        portEXIT_CRITICAL(&s_return_lock);
+        s_return.loaded = 0;
+    }
     return true;
 }
 
@@ -2656,7 +3215,7 @@ static void req_reply(bool ok, const char *msg)
 static void state_request(bool shell, bool menu)
 {
     int sup = !shell || menu || !s_last_rom[0] ? -2 : state_support();
-    if (sup != 1 || osd_is_open() || s_offer_cont) {
+    if (sup != 1 || osd_is_open()) {
         ops_session_end();
         req_reply(false, sup == -2 ? "no game is running" : sup == -1 ? "the running core has no save states"
                          : sup == 0 ? "this game has no save states"
@@ -2712,11 +3271,41 @@ static struct {
     char msg[160];
 } s_play;
 static volatile bool s_play_pending;
+enum { MENU_WAKE_PLAY = 0 }; /* queue wake only; button codes start at 1 */
+
+typedef struct {
+    uint8_t *image;
+    size_t size;
+    char msg[120];
+} shot_request_t;
+static QueueHandle_t s_shots;
+static SemaphoreHandle_t s_shot_done;
+
+bool menu_screenshot(uint8_t **image, size_t *size, char *msg, size_t n)
+{
+    shot_request_t result = {0}, *request = &result;
+    xSemaphoreTake(s_req_one, portMAX_DELAY);
+    xQueueSend(s_shots, &request, portMAX_DELAY);
+    xQueueSend(s_keys, &(int){MENU_WAKE_PLAY}, 0);
+    if (xSemaphoreTake(s_shot_done, pdMS_TO_TICKS(5000)) != pdTRUE) {
+        if (xQueueReceive(s_shots, &request, 0) == pdTRUE)
+            snprintf(result.msg, sizeof result.msg, "Loader busy; try again");
+        else
+            xSemaphoreTake(s_shot_done, portMAX_DELAY); /* poll owns the request until capture finishes */
+    }
+    xSemaphoreGive(s_req_one);
+    *image = result.image;
+    *size = result.size;
+    snprintf(msg, n, "%s", result.msg);
+    return result.image != NULL;
+}
+
+static bool play_pending(void) { return s_play_pending; }
 
 /* Inside the poll's session; ends it. */
 static void play_request(bool shell, bool menu)
 {
-    if (shell && !menu && (osd_is_open() || s_offer_cont)) {
+    if (shell && !menu && osd_is_open()) {
         ops_session_end();
         snprintf(s_play.msg, sizeof s_play.msg, "the in-game menu is open: close it first");
         s_play.ok = false;
@@ -2727,6 +3316,7 @@ static void play_request(bool shell, bool menu)
         xSemaphoreTake(s_mx, portMAX_DELAY);
         s_br.open = false;
         s_br.page = -1;
+        s_pick.open = false;
         s_ch.open = false;
         s_fl.open = false;
         if (s_art.on) s_art.on = false, s_art.shown = -1; /* the menu core goes away with it */
@@ -2750,7 +3340,9 @@ bool menu_play(int id, const char *rom, int slot, char *msg, size_t n)
     snprintf(s_play.rom, sizeof s_play.rom, "%s", rom);
     s_play.msg[0] = 0;
     s_play_pending = true;
-    bool got = xSemaphoreTake(s_req_done, pdMS_TO_TICKS(30000)) == pdTRUE;
+    xQueueSend(s_keys, &(int){MENU_WAKE_PLAY}, 0);
+    bool trial = !strcasecmp(rom,TL_NORMAL) || !strcasecmp(rom,TL_INSTALL);
+    bool got = xSemaphoreTake(s_req_done, pdMS_TO_TICKS(trial ? 180000 : 30000)) == pdTRUE;
     bool ok = got && s_play.ok;
     if (got) snprintf(msg, n, "%s", s_play.msg);
     else {
@@ -2787,10 +3379,34 @@ static void reset_failed(const char *m2)
     xSemaphoreGive(s_mx);
 }
 
-static int poll(void)
+/* Called by the sole bus owner between completed SD sector operations.
+ * Never wait for the model lock here: the menu may itself be awaiting ops.
+ * Only the menu task interprets keys. No nested sessions or FAT calls. */
+void menu_import_pulse(void)
+{
+    if (!s_mx || !s_keys || !s_enabled || xSemaphoreTake(s_mx, 0) != pdTRUE) return;
+    uint32_t st, hi;
+    uint8_t pr[6];
+    if (s_active && s_mode == M_HOME && !s_saver && !s_wake_release &&
+        !s_br.open && !s_pick.open && !s_ch.open && !s_fl.open &&
+        !pads_is_open() && !s_bg_preview[0] && !s_play_pending &&
+        shell_cmd(SH_STATUS, 0, &st) && (st >> 24) == MENU_CORE_ID) {
+        if (usb_info()->state == USB_ST_READY && uxQueueSpacesAvailable(s_keys) >= 16 &&
+            shell_cmd(SH_INFO_HI, 0, &hi) && shell_creg_read(0x024, pr, sizeof pr)) {
+            ui_sample(false, false);
+            uint16_t held = (uint16_t)(hi >> 8);
+            if (held || pr[0] || pr[1]) s_activity = esp_timer_get_time();
+            usb_pad_keys(held, pr);
+        }
+        if (s_dirty && !flush()) printf("menu: import redraw failed\n");
+    }
+    xSemaphoreGive(s_mx);
+}
+
+static int poll(bool *contended)
 {
     char msg[120];
-    if (!s_enabled) return 1000;
+    if (!s_enabled && !lease_active()) return 1000;
     int64_t t0 = esp_timer_get_time(), t1;
     /* Power-loss recovery (one rule): once the FPGA has been seen, two polls
      * in a row without it (lines failing the probe, or no ID code) mean the
@@ -2801,8 +3417,15 @@ static int poll(void)
      * the ops lock, so they never reach this; a busy lock is not a loss. */
     static bool s_seen_live;
     static int s_gone_polls;
-    if (!ops_session_begin(msg, sizeof msg)) {
-        if (ops_bus_lost() && s_seen_live && ++s_gone_polls == 2)
+    ops_result_t result = ops_session_try(OPS_POLL, card_importing() ? 10 : 200, msg, sizeof msg);
+    if (result == OPS_BUSY) {
+        startup.stage = "busy";
+        *contended = true;
+        return 20;
+    }
+    if (result == OPS_BUS) {
+        startup.stage = "bus";
+        if (s_seen_live && ++s_gone_polls == 2)
             printf("menu: the FPGA is gone (lines failed the probe): the S3 restarts when it is back\n");
         return s_gone_polls >= 2 ? 500 : 2000;
     }
@@ -2811,15 +3434,42 @@ static int poll(void)
     shell_reset_state();
     uint32_t st = 0;
     static uint32_t gen_seen;
+    static bool new_game = true;
     if (ops_generation() != gen_seen) { /* the FPGA was reloaded: redraw, restart USB */
         gen_seen = ops_generation();
+        new_game = true;
         s_active = false;
         usb_core_changed();
         osd_forget();
     }
+    startup.stage = "shell";
     bool shell = shell_present(NULL);
     bool have_st = shell && shell_version() >= 2 && shell_cmd(SH_STATUS, 0, &st);
     bool menu = have_st && ((st >> 24) & 0xFF) == MENU_CORE_ID;
+    startup.stage = !have_st ? "no_status" : menu ? "menu" : "game";
+    silent_sample(!shell && lease_attachable(),(unsigned)(esp_timer_get_time()/1000));
+    int live_flags=0;
+    if (lease_active()) {
+        static unsigned blank_polls;
+        if (!shell && session_blank()) {
+            bool retry=++blank_polls==2;
+            ops_session_end();
+            if (retry) ops_blank_menu(msg,sizeof msg);
+            return 500;
+        }
+        blank_polls=0;
+        // Never enter general recovery on a failed probe.
+        if (!have_st || !session_recover(st>>24,&live_flags,osd_sd_active())) {
+            ops_session_end();
+            return 250;
+        }
+        if (!lease_active()) {
+            ops_session_end();
+            if (!menu) ops_load(0,false,msg,sizeof msg);
+            return 100;
+        }
+        s_gone_polls=0;
+    }
     /* Recovery: no shell answers and the FPGA is not configured at all (a bad
      * image in the Nano flash, or a failed load): load core 0, the boot
      * default, from the S3. A configured core without a shell (DOSPGA) is
@@ -2872,6 +3522,16 @@ static int poll(void)
         return 100;
     }
     s_game = shell && !menu;
+    shot_request_t *shot;
+    if (xQueueReceive(s_shots, &shot, 0) == pdTRUE) {
+        if (!s_game) snprintf(shot->msg, sizeof shot->msg, "Launch a game to take a screenshot");
+        else if (osd_is_open() && !osd_can_capture())
+            snprintf(shot->msg, sizeof shot->msg, "Finish the save-state selection before capturing");
+        else state_screenshot(osd_is_open(), &shot->image, &shot->size, shot->msg, sizeof shot->msg);
+        ops_session_end();
+        xSemaphoreGive(s_shot_done);
+        return 20;
+    }
     if (s_req_pending) { /* save/load from the web page: ends the session itself */
         state_request(shell, menu);
         return 20;
@@ -2887,55 +3547,132 @@ static int poll(void)
     if (!menu) {
         if (s_active || !shell) usb_core_changed();
         s_active = false;
-        if (shell && shell_version() >= 3) {
-            usb_service(); /* game cores: pad set-up works there too */
+        static int64_t next_service;
+        if (have_st) ui_sample(true, new_game);
+        /* More frequent hotkey checks need not multiply the controller,
+         * settings and battery work done while playing. */
+        bool hotkey = (have_st && (st & SH_RESP_MENU)) || osd_take_open();
+        bool service = new_game || t2 >= next_service || hotkey || osd_is_open();
+        if (have_st) new_game = false;
+        if (service && shell && shell_version() >= 3) {
+            usb_service(play_pending); /* game cores: pad set-up works there too */
             volume_service();
             if (have_st) picture_service((int)((st >> 24) & 0xFF));
             if (have_st) turbo_service((int)((st >> 24) & 0xFF));
             save_due = save_poll();
+            next_service = t2 + (usb_info()->state == USB_ST_READY ? 250000 : 100000);
         }
-        next = !shell ? 1000 : usb_info()->state == USB_ST_READY ? 250 : 100;
-        bool hotkey = (have_st && (st & SH_RESP_MENU)) || osd_take_open();
+        /* SH_RESP_MENU is latched by the FPGA. Check it on the same
+         * cadence as an open OSD, even with an already configured pad. */
+        next = !shell ? 1000 : have_st ? 50 : 100;
         osd_action_t act = OSD_NONE;
-        if (osd_is_open()) {
+        const char *exit_reason = " ";
+        // Probe only on a core menu event. Unsupported registers return -1.
+        if (osd_sd_active() || lease_checking()) {
+            next=50;
+        } else if ((live_flags&128) && !(live_flags&32)) {
+            shell_cmd(SH_FLAGS_CLR,1,NULL);
+            act=OSD_EXIT;
+        } else if ((live_flags&32) || (have_st && (st & SH_RESP_MENU) && shell_version() >= 3 &&
+            reload_requested((uint8_t)(st >> 24)))) {
+            if (!shell_cmd(SH_FLAGS_CLR, 1, NULL)) {
+                ops_session_end();
+                return 100;
+            }
+            osd_forget();
+            if (!s_last_rom[0] || card_launch_core_id() != (int)(st >> 24)) {
+                exit_reason = " Cannot reload. No matching file was launched.";
+                act = OSD_EXIT;
+            } else if (!allow_reload(esp_timer_get_time())) {
+                exit_reason = " Automatic reload stopped after 3 attempts in 60 seconds.";
+                act = OSD_EXIT;
+            } else {
+                printf("menu: automatic reload %u in 60s, %s\n", reload_count, s_last_rom);
+                act = OSD_RESET;
+            }
+            if (act == OSD_EXIT) printf("menu:%s\n", exit_reason);
+        } else if (live_flags & (2|4|8|16)) {
+            // Reattach to an interrupted controller request.
+            act=OSD_EXIT;
+        } else if (osd_is_open()) {
             act = osd_service(hotkey);
             next = 50;
-        } else if (s_offer_cont) { /* just launched, with an automatic state: "Continue?" */
-            s_offer_cont = false;
-            const char *rn = strrchr(s_last_rom, '/');
-            char title[24];
-            core_title(running_core(), title, sizeof title);
-            if (osd_present()) osd_open_continue(title, rn ? rn + 1 : s_last_rom);
-            next = 20;
         } else if (hotkey) { /* the platform hotkey: in-game menu, or straight back for cores without one */
             shell_cmd(SH_FLAGS_CLR, 1, NULL);
             bool own_rom = have_st && card_launch_core_id() == (int)((st >> 24) & 0xFF);
             const char *rn = own_rom ? strrchr(s_last_rom, '/') : "/"; /* no stale game name over a core started without one */
             char title[24];
             core_title(running_core(), title, sizeof title);
-            if (osd_present() && osd_open(title, rn ? rn + 1 : own_rom ? s_last_rom : "")) next = 50;
-            else act = OSD_EXIT;
+            if (osd_present() && osd_open(title, rn ? rn + 1 : own_rom ? s_last_rom : "")) {
+                int64_t elapsed = esp_timer_get_time() - t2;
+                portENTER_CRITICAL(&s_ui_lock);
+                s_osd_open_us = elapsed;
+                portEXIT_CRITICAL(&s_ui_lock);
+                next = 50;
+            } else act = OSD_EXIT;
         }
+        // Only the directly launched DOS session may return via OUT E0h.
+        if (dos_direct && dos_generation!=ops_generation()) dos_direct=false;
+        if (dos_direct && have_st && (st>>24)==5 && service && act==OSD_NONE && !osd_is_open()) {
+            uint32_t lo;
+            if (shell_cmd(SH_INFO_LO,0,&lo) && ((lo>>8)&0xffff)==0xd091) act=OSD_EXIT;
+        }
+        // After hotkeys, before save processing. No independent JTAG task.
+        // B14 bit 6 follows CMD24 BUSY even during ordinary file writes.
+        // Keep NAPT alive through that flag alone. Preserve every shutdown gate.
+        const bool bridge_live = (live_flags & ~0x40)==1;
+        if (bridge_live && !lease_checking() && !osd_sd_active() &&
+            !osd_is_open() && act==OSD_NONE && !(st & SH_RESP_MENU)) {
+            if (tl_bridge_poll(false)) next=fast55?0:10;
+            // A completed direct app uses the same SD save path as F12 Exit.
+            if (tl_launch_finished() && lease_active()) act=OSD_EXIT;
+        } else if (!lease_checking() && ((live_flags & ~0x60)==3 ||
+                   (live_flags & ~0x40)==9 || (bridge_live && osd_sd_active()))) {
+            if(tl_bridge_poll(true)) next=fast55?0:10;
+        } else if (bridge_live && !lease_checking() &&
+                   (act==OSD_EXIT || act==OSD_RESET || act==OSD_SAVE_EXIT)) {
+            // Preserve any pending USB reply until the freeze starts.
+            next=10;
+        } else if (act!=OSD_NONE || !bridge_live || lease_checking() || osd_sd_active()) {
+            tl_bridge_stop();
+        }
+        bool checked=lease_checking();
+        act=osd_sd_tick(act);
+        if(checked && act==OSD_RESET && (!s_last_rom[0] ||
+           strcasecmp(s_last_rom,TL_NORMAL) ||
+           (lease_dirty() && !lease_next_check())))act=OSD_EXIT;
         if (act == OSD_WORK) { /* save-state card work, outside this session */
             ops_session_end();
             if (save_due) save_flush();
             osd_work(s_last_rom);
             return 20;
         }
-        if (act == OSD_EXIT) {
-            card_zip_forget(); /* the game is left: its kept arcade files go */
-            bool due = save_final(osd_auto_save_wanted()); /* with an automatic state the game stays paused */
+        if (act == OSD_EXIT || act == OSD_SAVE_EXIT) {
+            s_return = (struct return_sample){.start = esp_timer_get_time()};
+            bool due = save_final(act == OSD_SAVE_EXIT); /* with an automatic state the game stays paused */
             ops_session_end();
             if (due) save_flush(); /* while the game core (and its card writer) is still there */
-            if (osd_auto_save_wanted() && s_last_rom[0]) { /* the game is still paused: keep where we are */
+            s_return.battery = esp_timer_get_time();
+            if (act == OSD_SAVE_EXIT) { /* the game is still paused: keep where we are */
                 char m2[160];
-                state_save(s_last_rom, STATE_AUTO, m2, sizeof m2);
+                if (!state_save(s_last_rom, STATE_AUTO, m2, sizeof m2)) {
+                    printf("menu: save & exit failed: %s\n", m2);
+                    osd_save_exit_failed();
+                    return 50;
+                }
             }
-            int id = find_core("menu");
+            card_zip_forget();
+            s_return.state = esp_timer_get_time();
+            int id = lease_forcing()?0:find_core("menu");
+            s_return.lookup = esp_timer_get_time();
             char m2[120];
-            if (id >= 0 && ops_load(id, false, m2, sizeof m2)) {
+            if (id >= 0 && (lease_forcing() ? ops_force_menu(id,m2,sizeof m2) :
+                            ops_load(id,false,m2,sizeof m2))) {
+                s_return.loaded = esp_timer_get_time();
+                s_return.spi_khz = jtag_get_spi_khz();
                 printf("menu: back to the menu (core %d)\n", id);
-                snprintf(s_msg, sizeof s_msg, " ");
+                snprintf(s_msg, sizeof s_msg, "%s", exit_reason);
+                return 0;
             } else
                 printf("menu: no stored core with 'menu' in its name could be loaded\n");
             return 100;
@@ -2987,15 +3724,27 @@ static int poll(void)
         }
     } else {
         xSemaphoreTake(s_mx, portMAX_DELAY);
+        new_game = true;
         if (!s_active) {
+            s_home_started = esp_timer_get_time();
+            portENTER_CRITICAL(&s_ui_lock);
+            s_bg_ready_us = -1;
+            s_ui[0] = (struct ui_sample){0};
+            portEXIT_CRITICAL(&s_ui_lock);
             s_active = true;
+            s_activity = esp_timer_get_time();
+            s_saver_bg = -1;
+            s_saver = s_wake_release = false;
             /* The card may have been inserted, removed or replaced while
              * the menu was away. Neither a successful nor a failed old
              * scan describes this session. Refresh once, not every poll. */
             s_lib_tried = false;
             s_cont.force = true;
             bg_forget();
-            if (!s_msg[0] || !strcmp(s_msg, s_lib_note))
+            if (lease_last_code()==255) snprintf(s_msg,sizeof s_msg," Check interrupted. Open /linux-check");
+            else if (lease_last_code()>=0 && !lease_next_check()) snprintf(s_msg,sizeof s_msg," Linux check %d. Open /linux-check",lease_last_code());
+            else if (lease_dirty()) snprintf(s_msg,sizeof s_msg," Linux unsaved. Check required before writing.");
+            else if (!s_msg[0] || !strcmp(s_msg, s_lib_note))
                 snprintf(s_msg, sizeof s_msg, " Reading the library ...");
             s_btn.init = false;
             /* pictures and box art off: the core may still show them from
@@ -3006,9 +3755,14 @@ static int poll(void)
                 s_br.page = -1;
                 home_show(-3);
             }
+            s_pick.open = false;
             s_ch.open = false;
+            s_art_hide_pending = false;
             s_art.on = false; /* a fresh menu core: art off */
-            s_bg_shown = -2;   /* the background registers written again (bg_service) */
+            /* Cover the initial card scan without delaying the first screen
+             * for artwork. No assumption that the game preserved SDRAM. */
+            s_bg_retry = 0;
+            s_bg_shown = s_mode == M_HOME && bg_show(BG_LOADING, s_bg_dim) ? BG_LOADING : -2;
             s_ent_shown = -2, s_logo_on = s_title_on = false;
             uint8_t tp[64] = {0};
             for (int i = 0; i < 16; i++) memcpy(tp + i * 4, s_tpal[i], 3);
@@ -3024,6 +3778,7 @@ static int poll(void)
             shell_cmd(SH_CORE_CTRL, s_fine ? 2 : 0, NULL);
             render();
             screen_resend();
+            flush(); /* Show the menu before USB enumeration; dirty rows retry below. */
         }
         static char last_ip[32];
         char ip[32];
@@ -3041,16 +3796,19 @@ static int poll(void)
             left_make(); /* the same entry stays highlighted */
             render();
         }
-        buttons((st >> 8) & 0xFFFF);
+        uint32_t board_buttons = (st >> 8) & 0xFFFF;
+        if (!s_saver && !s_wake_release) buttons(board_buttons);
         /* USB: attach / enumerate / detach, then the pad word from core_info[31:16] */
+        bool had_keyboard = usb_has_full_speed_keyboard();
         usb_state_t was = usb_info()->state;
         xSemaphoreGive(s_mx); /* enumeration can take a while; don't block the web */
         int64_t t3 = esp_timer_get_time();
-        usb_service();
+        usb_service(play_pending);
         int64_t t4 = esp_timer_get_time();
         s_t_usb += t4 - t3;
         uint32_t hi = 0;
         uint8_t pr[6] = {0};
+        ui_sample(false, false);
         bool pad_ok = shell_cmd(SH_INFO_HI, 0, &hi) && usb_info()->state == USB_ST_READY && shell_creg_read(0x024, pr, 6);
         xSemaphoreTake(s_mx, portMAX_DELAY);
         bool noctl = s_noctl;
@@ -3058,17 +3816,64 @@ static int poll(void)
         else if (!s_noctl_t) s_noctl_t = t4;
         else if (t4 - s_noctl_t >= NOCTL_US) s_noctl = true;
         if (noctl != s_noctl) printf("menu: %s\n", s_noctl ? "no USB gamepad or keyboard detected: banner shown" : "a USB gamepad or keyboard is set up: banner gone");
-        if (usb_info()->state != was || noctl != s_noctl) render();
+        bool keyboard = usb_has_full_speed_keyboard();
+        if (keyboard && !strcmp(s_msg, " " LINUX_KEYBOARD_MSG)) s_msg[0] = 0;
+        if (usb_info()->state != was || noctl != s_noctl || keyboard != had_keyboard) render();
         int64_t t5 = esp_timer_get_time();
         s_t_pad += t5 - t4;
-        if (pads_is_open()) {
+        int64_t now = esp_timer_get_time();
+        uint16_t held = pad_ok ? (uint16_t)(hi >> 8) : 0;
+        bool input = held || pr[0] || pr[1] || (board_buttons & 0x300) ||
+                     (s_btn.init && ((board_buttons & 15) != s_btn.s1_count || ((board_buttons >> 4) & 15) != s_btn.s2_count));
+        if (setup_prompt.step && now >= setup_prompt.expires) {
+            setup_prompt.step = 0;
+            snprintf(s_msg, sizeof s_msg, " Linux setup timed out");
+            render();
+        }
+        if (input) s_activity = now;
+        if (s_saver && input) {
+            s_saver = false;
+            s_wake_release = true;
+            render();
+        }
+        if (s_wake_release) {
+            s_btn.init = false;
+            buttons(board_buttons); /* baseline, including a tap between polls */
+            s_pad_prev = held;
+            if (!held && !(board_buttons & 0x300)) s_wake_release = false;
+        } else if (s_saver) {
+            int step = (int)(now / 2000000);
+            if (step != s_saver_step) { s_saver_step = step; render(); }
+        } else if (pads_is_open()) {
             uint16_t keys = s_pads_keys;
             s_pads_keys = 0;
-            if (pads_service(pad_ok ? (uint16_t)(hi >> 8) : 0, (pad_ok ? pr[0] | pr[1] << 8 : 0) | keys) || !pads_is_open())
+            if (pads_service(pad_ok ? (uint16_t)(hi >> 8) : 0, (pad_ok ? pr[0] | pr[1] << 8 : 0) | keys, now) || !pads_is_open())
                 render();
             s_pad_prev = 0xFFFF; /* back in the list: only new presses */
         } else if (pad_ok) usb_pad_keys((uint16_t)(hi >> 8), pr);
-        if (s_dirty && !flush()) printf("menu: screen write failed\n");
+        if (!s_saver && s_saver_bg >= 0 && bg_show(s_saver_bg, s_bg_dim)) {
+            s_bg_shown = s_saver_bg;
+            s_saver_bg = -1;
+        }
+        if (!s_saver && s_saver_delay && !s_br.open && !s_fl.open && !chooser_open() &&
+            !pads_is_open() && !s_bg_preview[0] &&
+            now - s_activity >= (int64_t)saver_minutes[s_saver_delay] * 60000000 &&
+            gfx_slots_off() && bg_show(-1, s_bg_dim)) {
+            s_saver_bg = s_bg_shown;
+            s_art.on = false; s_art.shown = -1;
+            s_bg_shown = s_ent_shown = -2;
+            s_logo_on = s_title_on = false;
+            s_saver = true;
+            render();
+        }
+        if (s_art_hide_pending) { /* already attached to the menu, before the new selection is drawn */
+            rominfo_art_off();
+            s_art_hide_pending = false;
+        }
+        bool drawn = !s_dirty || flush();
+        if (!drawn) printf("menu: screen write failed\n");
+        if (setup_prompt.step)
+            setup_screen_poll(drawn, pad_ok && !input && !uxQueueMessagesWaiting(s_keys));
         s_t_flush += esp_timer_get_time() - t5;
         xSemaphoreGive(s_mx);
     }
@@ -3099,17 +3904,37 @@ void menu_timing(char *out, size_t n)
 static void task(void *arg)
 {
     for (;;) {
-        int wait = poll();
-        if (s_bg_more) wait = 1; /* a background picture loading: the next chunk soon (keys still come first) */
+        bool contended = false;
+        startup.stage = "session";
+        startup.polls++;
+        int wait = poll(&contended);
+        startup.completed++;
+        if(!wait)taskYIELD();
+        if (!lease_attachable()) tl_bridge_stop();
+        lease_end_turn();
+        if (!contended && s_bg_more) wait = 1; /* a background picture loading: the next chunk soon (keys still come first) */
         int k;
-        bool acted = false;
-        while (xQueueReceive(s_keys, &k, acted ? 0 : pdMS_TO_TICKS(wait)) == pdTRUE) {
+        bool acted = false, woke = false;
+        while (xQueuePeek(s_keys, &k, acted ? 0 : pdMS_TO_TICKS(wait)) == pdTRUE) {
+            if (contended && (k == MENU_KEY_SELECT || k == MENU_KEY_RIGHT)) break;
+            if (xQueueReceive(s_keys, &k, 0) != pdTRUE) break;
+            if (k == MENU_WAKE_PLAY) break;
             xSemaphoreTake(s_mx, portMAX_DELAY);
-            if (s_active) act(k);
+            if (s_active) {
+                s_activity = esp_timer_get_time();
+                if (s_saver) { s_saver = false; woke = true; render(); }
+                else if (!woke && !s_wake_release) {
+                    local_input=k>0;
+                    act(local_input?k:-k);
+                    local_input=false;
+                }
+            }
             xSemaphoreGive(s_mx);
             acted = true;
         }
+        if (contended || s_play_pending) continue; /* retry input before optional card work */
         xSemaphoreTake(s_mx, portMAX_DELAY);
+        if (s_saver) { xSemaphoreGive(s_mx); continue; }
         br_service();
         info_service();
         arcade_service();
@@ -3126,25 +3951,44 @@ void menu_init(void)
 {
     s_scr = heap_caps_calloc(1, SCREEN_BYTES, MALLOC_CAP_SPIRAM);
     s_sent = heap_caps_calloc(1, SCREEN_BYTES, MALLOC_CAP_SPIRAM);
-    ESP_ERROR_CHECK(s_scr && s_sent ? ESP_OK : ESP_ERR_NO_MEM);
+    startup.stage = "menu_alloc";
     s_items = heap_caps_calloc(ITEMS_MAX, sizeof(item_t), MALLOC_CAP_SPIRAM);
     s_ri = heap_caps_calloc(RI_MAX, sizeof(rom_info_t), MALLOC_CAP_SPIRAM);
     s_keys = xQueueCreate(32, sizeof(int));
     s_mx = xSemaphoreCreateMutex();
+    s_shots = xQueueCreate(1, sizeof(shot_request_t *));
+    s_shot_done = xSemaphoreCreateBinary();
     s_req_done = xSemaphoreCreateBinary();
     s_req_one = xSemaphoreCreateMutex();
+    if (!s_scr || !s_sent || !s_items || !s_ri || !s_keys || !s_mx || !s_shots ||
+        !s_shot_done || !s_req_done || !s_req_one) {
+        startup.stage = "menu_alloc_failed";
+        return;
+    }
     nvs_handle_t h;
     if (nvs_open("tl", NVS_READONLY, &h) == ESP_OK) {
         uint8_t f = 0;
+        if (nvs_get_u8(h, "saver_delay", &f) == ESP_OK && f < sizeof saver_minutes) s_saver_delay = f;
         if (nvs_get_u8(h, "menu_fine", &f) == ESP_OK) s_fine = f;
         nvs_close(h);
     }
     left_make();
     render();
-    xTaskCreate(task, "menu", 8192, NULL, 4, NULL);
+    const unsigned caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    startup.free_before_menu = heap_caps_get_free_size(caps);
+    startup.largest_before_menu = heap_caps_get_largest_free_block(caps);
+    startup.stage = "creating";
+    if (xTaskCreate(task, "menu", 8192, NULL, 4, NULL) != pdPASS) {
+        startup.stage = "task_create_failed";
+        return;
+    }
+    startup.menu_created = true;
 }
 
-void menu_key(int k) { xQueueSend(s_keys, &k, 0); }
+void menu_key(int k) {
+    // Web/serial navigation may not confirm a destructive setup.
+    if(k>=MENU_KEY_UP && k<=MENU_KEY_NEXT) xQueueSend(s_keys, &(int){-k}, 0);
+}
 
 void menu_set_enabled(bool on) { s_enabled = on; }
 bool menu_enabled(void) { return s_enabled; }
@@ -3199,6 +4043,10 @@ int menu_selected(char *name, size_t n)
         k = s_focus_r ? s_rsel : s_lsel;
         char t[120] = "";
         if (name) snprintf(name, n, "%s", home_sel_name(t, sizeof t));
+    }
+    if (s_pick.open) {
+        if (name) pick_label(s_pick.slot, name, n);
+        k = s_pick.slot + 1;
     }
     if (s_ch.open && name) { /* the "Open with" list: its entry */
         core_header_t h;

@@ -94,6 +94,8 @@ typedef struct {
     uint8_t layout;       /* PADLAYOUT_AUTO, _DEFAULT or _CORE (padlayout.h) */
     int16_t core;         /* the shell core id it was set up under, -1 unknown */
     uint8_t automap[64];  /* the map built from the descriptor */
+    uint8_t rid;          /* report ID filter */
+    uint8_t ax[8];        /* analog stick entries LX LY RX RY, as written */
 } slotx_t;
 static slotx_t s_sx[4];
 static rfield_t s_tf[MAX_FIELDS]; /* fields of the interface being set up */
@@ -125,6 +127,12 @@ typedef struct {
     uint8_t kind, reason; /* USB_KIND_*, USB_ISS_FULL or USB_ISS_YIELDED */
 } iss_t;
 static iss_t s_iss[MAX_ISS];
+
+static bool s_dpad_done;       /* DOSPGA's game pad block set up for this core (below) */
+static bool s_dpad_on;         /* this core has the block: watch its diagnostics */
+static void dpad_program(void);
+static void dpad_watch(void);
+static void dpad_remember_slot(int slot);
 
 static void hexdump(const char *what, const uint8_t *d, int n)
 {
@@ -166,11 +174,19 @@ static uint8_t ctrl_bits(bool reset)
 
 /* One transaction to s_cur_addr. Retries NAK until 'ms' runs out, and a
  * timeout/CRC error up to twice (USB three strikes). Returns the result code. */
-static int xact(int kind, bool tog, int ep, const uint8_t *out, int outlen, uint8_t *in, int *inlen, int ms)
+#include "tx.inc"
+static bool verify71;
+unsigned usb53_naks;
+static int transfer52(bool bulk, int kind, bool tog, int ep, const uint8_t *out, int outlen, uint8_t *in, int *inlen, int ms)
 {
-    if (out && outlen && !shell_creg_write(R_TXBUF, out, outlen)) return -1;
+    if (out && outlen && !fill55(kind,out,outlen)) return -1;
     uint8_t hdr[3] = {s_cur_addr, (uint8_t)ep, (uint8_t)outlen};
     if (!shell_creg_write(R_DEV, hdr, 3)) return -1;
+    if(verify71 && out && outlen){
+        uint8_t check[64];
+        if(outlen>64 || !shell_creg_block_read(R_TXBUF,check,outlen) ||
+            memcmp(check,out,outlen))return -1;
+    }
     int64_t t0 = esp_timer_get_time();
     int strikes = 0;
     for (;;) {
@@ -185,7 +201,7 @@ static int xact(int kind, bool tog, int ep, const uint8_t *out, int outlen, uint
             return -1;
         }
         r &= 0xF;
-        if (r == RC_NAK && esp_timer_get_time() - t0 < ms * 1000LL) continue;
+        if (r == RC_NAK && esp_timer_get_time() - t0 < ms * 1000LL) { usb53_naks++;continue; }
         if ((r == RC_TIMEOUT || r == RC_CRC) && strikes < 2) {
             strikes++;
             s.retries++;
@@ -195,13 +211,19 @@ static int xact(int kind, bool tog, int ep, const uint8_t *out, int outlen, uint
             int n = shell_creg_r8(R_RXLEN);
             if (n < 0 || n > 64) return -1;
             *inlen = n;
-            if (n && !shell_creg_read(R_RXBUF, in, n)) return -1;
+            if (n && !(bulk ? shell_creg_block_read(R_RXBUF, in, n) : shell_creg_read(R_RXBUF, in, n))) return -1;
         }
         return r;
     }
 }
 
 /* Control transfer to s_cur_addr. Returns the IN length (>= 0) or -1. */
+static int xact(int kind, bool tog, int ep, const uint8_t *out, int outlen, uint8_t *in, int *inlen, int ms)
+{
+    int r=transfer52(false,kind,tog,ep,out,outlen,in,inlen,ms);
+    if(r!=RC_OK && outlen)valid55=false;
+    return r;
+}
 static int control(uint8_t rt, uint8_t req, uint16_t val, uint16_t idx, uint16_t len, uint8_t *data)
 {
     uint8_t setup[8] = {rt, req, val, val >> 8, idx, idx >> 8, len, len >> 8};
@@ -247,22 +269,21 @@ typedef struct {
 typedef struct {
     int rid;
     field_t x, y, hat;
-    int x_rid, y_rid;
+    int button_count;
     field_t btn[16]; /* buttons 1..16 */
     int nbtn;
     bool keyboard;
 } hidmap_t;
 
-static void parse_hid(const uint8_t *d, int n, hidmap_t *m)
+/* A composite receiver may send several report IDs on one endpoint.
+ * Keep offsets, button counts and learned fields on the same report. */
+static void hid_pass(const uint8_t *d, int n, hidmap_t *m, bool scan)
 {
-    memset(m, 0, sizeof *m);
-    int upage = 0, rsize = 0, rcount = 0, rid = 0, lmin = 0, lmax = 0, umin = 0, umax = 0;
+    uint8_t first[256] = {0};
+    bool chosen = false;
+    int upage = 0, rsize = 0, rcount = 0, rid = 0, lmin = 0, lmax = 0, umin = 0;
     int usages[16], nus = 0;
     int bitpos[256] = {0}; /* per report ID */
-    int target_rid = -1;
-    static rfield_t all[MAX_FIELDS * 2];
-    static uint8_t all_rid[MAX_FIELDS * 2];
-    int nall = 0;
     for (int i = 0; i < n;) {
         uint8_t b = d[i];
         if (b == 0xFE) { /* long item */
@@ -279,61 +300,72 @@ static void parse_hid(const uint8_t *d, int n, hidmap_t *m)
             case 0: upage = u; break;
             case 1: lmin = sv; break;
             case 2: lmax = (lmin >= 0 && sz < 4) ? (int)u : sv; break;
-            case 7: rsize = u; break;
+            case 7: if (u > 512) return; rsize = u; break;
             case 8: rid = u & 0xFF; break;
-            case 9: rcount = u; break;
+            case 9: if (u > 512) return; rcount = u; break;
             }
         } else if (type == 2) { /* local */
             if (tag == 0 && nus < 16) usages[nus++] = (sz == 4 ? (int)(u & 0xFFFF) : (int)u) | ((sz == 4 ? (u >> 16) : upage) << 16);
             if (tag == 1) umin = u;
-            if (tag == 2) umax = u;
         } else if (type == 0) { /* main */
             if (tag == 8) { /* Input */
                 bool constant = u & 1, variable = u & 2;
                 int base = bitpos[rid];
-                if (!constant) {
-                    if (upage == 0x07 && !variable) m->keyboard = true, target_rid = target_rid < 0 ? rid : target_rid;
+                if (!constant && (scan || rid == m->rid)) {
+                    if (upage == 0x07 && !variable) m->keyboard = true;
                     for (int k = 0; k < rcount; k++) {
                         int usage, page = upage;
                         if (k < nus) usage = usages[k] & 0xFFFF, page = usages[k] >> 16;
                         else if (nus) usage = usages[nus - 1] & 0xFFFF, page = usages[nus - 1] >> 16;
                         else usage = umin + k;
                         if (!variable) continue;
-                        field_t f = {base + k * rsize, rsize, lmin, lmax, true};
-                        if (nall < MAX_FIELDS * 2 && rsize >= 1 && rsize <= 32 && base + k * rsize + rsize <= 63 * 8) {
+                        int off = base + k * rsize;
+                        if (rsize < 1 || rsize > 32 || off + rsize > 63 * 8) continue;
+                        bool button = page == 9 && usage >= 1 && usage <= 16;
+                        bool hat = page == 1 && usage == 0x39;
+                        if (scan) {
+                            if (button && !first[rid]) first[rid] = usage;
+                            if (hat || (button && first[rid] != usage)) {
+                                m->rid = rid;
+                                chosen = true;
+                                break;
+                            }
+                            continue;
+                        }
+                        field_t f = {off, rsize, lmin, lmax, true};
+                        if (s_tnf < MAX_FIELDS) {
                             int ax = page == 0x01 ? (usage == 0x30 ? AX_LX : usage == 0x31 ? AX_LY : usage == 0x32 ? AX_RX
                                                      : usage == 0x35 ? AX_RY : usage == 0x33 ? AX_RRX : usage == 0x34 ? AX_RRY : 0)
                                      : page == 0x02 && usage == 0xC5 ? AX_TRIGL : page == 0x02 && usage == 0xC4 ? AX_TRIGR : 0; /* brake, accelerator */
-                            all[nall] = (rfield_t){(uint16_t)(base + k * rsize), (uint8_t)rsize,
-                                                   page == 0x01 && usage == 0x39, (uint8_t)ax, lmin, lmax};
-                            all_rid[nall++] = rid;
+                            s_tf[s_tnf++] = (rfield_t){(uint16_t)(off + (rid ? 8 : 0)),
+                                (uint8_t)rsize, hat, (uint8_t)ax, lmin, lmax};
                         }
-                        if (page == 0x09 && usage >= 1 && usage <= 16 && !m->btn[usage - 1].found) {
-                            m->btn[usage - 1] = f;
+                        if (button && !m->btn[usage-1].found) {
+                            m->btn[usage-1] = f;
+                            m->button_count++;
                             if (usage > m->nbtn) m->nbtn = usage;
-                            if (target_rid < 0) target_rid = rid;
-                        } else if (page == 0x01 && usage == 0x30 && (!m->x.found || m->x_rid == rid)) {
-                            /* last X wins: DragonRise pads list X four times before Y, and only
-                             * the last one moves */
-                            m->x = f, m->x_rid = rid, target_rid = target_rid < 0 ? rid : target_rid;
-                        } else if (page == 0x01 && usage == 0x31 && (!m->y.found || m->y_rid == rid))
-                            m->y = f, m->y_rid = rid;
-                        else if (page == 0x01 && usage == 0x39 && !m->hat.found) m->hat = f;
+                        }
+                        /* Last X wins for DragonRise pads with repeated X fields. */
+                        if (page == 1 && usage == 0x30) m->x = f;
+                        if (page == 1 && usage == 0x31) m->y = f;
+                        if (hat && !m->hat.found) m->hat = f;
                     }
                 }
-                bitpos[rid] += rsize * rcount;
+                if (chosen) return;
+                if (bitpos[rid] < 512) bitpos[rid] += rsize * rcount;
             }
             nus = 0;
-            umin = umax = 0;
+            umin = 0;
         }
     }
-    m->rid = target_rid < 0 ? 0 : target_rid;
+}
+
+static void parse_hid(const uint8_t *d, int n, hidmap_t *m)
+{
+    memset(m, 0, sizeof *m);
     s_tnf = 0;
-    for (int k = 0; k < nall && s_tnf < MAX_FIELDS; k++)
-        if (all_rid[k] == m->rid) {
-            s_tf[s_tnf] = all[k];
-            s_tf[s_tnf++].off += m->rid ? 8 : 0;
-        }
+    hid_pass(d, n, m, true);
+    hid_pass(d, n, m, false);
 }
 
 /* ------------------------------------------------------------------ mapping */
@@ -619,6 +651,8 @@ static bool slot_start(int slot, int devi, int kind, int ep, int ivl, int rid)
     }
     uint8_t cfg[5] = {s_dev[devi].addr, (uint8_t)ep, (uint8_t)(ivl > 255 ? 255 : ivl < 1 ? 1 : ivl), 0, (uint8_t)rid};
     x->ivl = cfg[2];
+    x->rid = (uint8_t)rid;
+    memset(x->ax, 0, sizeof x->ax);
     if (!shell_creg_w8(SLOT(slot) + S_CFG, 0) || !shell_creg_write(SLOT(slot) + S_DEV, cfg, 5) ||
         !shell_creg_w8(SLOT(slot) + S_ERR, 0) || /* errors from before (another device, an S3 restart) */
         !map_write(slot, s_map))
@@ -636,13 +670,23 @@ static bool slot_start(int slot, int devi, int kind, int ep, int ivl, int rid)
             padaxis_entries(pf, x->nf, s_tyup, ax, why, sizeof why);
             logf_("sticks: %s", why);
         }
+        memcpy(x->ax, ax, sizeof x->ax);
         if (!shell_creg_write(SLOT(slot) + S_AXES, ax, 8)) return false;
     }
-    s_slot_dev[slot] = devi;
-    s_slot_kind[slot] = kind;
     /* bit 2: a keyboard, its report also goes to the core as the raw keyboard report (feature bit 3) */
     /* bit 3: a mouse, its X accumulated for the core (feature bit 5, docs/MOUSE.md) */
-    if (!shell_creg_w8(SLOT(slot) + S_CFG, usb_slot_cfg(player, kind)) || !shell_creg_w8(R_CTRL, ctrl_bits(false))) return false;
+    /* Publish ownership only once both writes succeed. The first
+     * interface must explicitly enable polling before any_slot sees it. */
+    if (!shell_creg_w8(SLOT(slot) + S_CFG, usb_slot_cfg(player, kind)) ||
+        !shell_creg_w8(R_CTRL, ctrl_bits(false) | CTRL_POLL)) {
+        shell_creg_w8(SLOT(slot) + S_CFG, 0);
+        shell_creg_w8(R_CTRL, ctrl_bits(false));
+        return false;
+    }
+    s_bad_secs[slot] = 0;
+    s_slot_kind[slot] = kind;
+    s_slot_dev[slot] = devi;
+    if (kind == 1) dpad_remember_slot(slot);
     logf_("slot %d: dev %d EP%d every %d ms, %s, player %d", slot, s_dev[devi].addr, ep, cfg[2],
           kind == 2 ? "keyboard" : kind == USB_KIND_MOUSE ? "mouse" : "gamepad", player + 1);
     return true;
@@ -724,6 +768,8 @@ static void summary(void)
     if (!shown) snprintf(o, n, "%s", s_dev[0].used && s_dev[0].hub ? "hub, no input device" : "no input device");
 }
 
+#include "bulk.inc"
+#include "drive.inc"
 /* ------------------------------------------------------------------ enumeration */
 static int new_addr(void)
 {
@@ -790,6 +836,10 @@ static bool enumerate(int devi, int port)
             return true;
         }
         snprintf(u->what, sizeof u->what, "hub %04X:%04X", u->vid, u->pid);
+        return true;
+    }
+    if (drive_config(devi,d,n)) {
+        snprintf(u->what,sizeof u->what,"USB storage (read only)");
         return true;
     }
     /* walk interfaces; collect candidates */
@@ -864,11 +914,11 @@ static bool enumerate(int devi, int port)
                 hexdump("report descriptor", d, rn);
                 hidmap_t m;
                 parse_hid(d, rn, &m);
-                if (m.nbtn >= 2 || m.hat.found) {
+                if (m.button_count >= 2 || m.hat.found) {
                     build_hid_map(&m);
                     rid = m.rid;
                     kind = 1;
-                    logf_("interface %d: gamepad, report ID %d, %d buttons, hat %s, X/Y %s", c[k].iface, m.rid, m.nbtn,
+                    logf_("interface %d: gamepad, report ID %d, %d buttons, hat %s, X/Y %s", c[k].iface, m.rid, m.button_count,
                           m.hat.found ? "yes" : "no", m.x.found ? "yes" : "no");
                 } else {
                     logf_("interface %d: not a gamepad or keyboard, skipped", c[k].iface);
@@ -877,7 +927,10 @@ static bool enumerate(int devi, int port)
             }
         }
         int slot = slot_for(kind == 1 ? USB_KIND_HID : kind, true);
-        if (slot < 0 || !slot_start(slot, devi, kind, c[k].ep, c[k].ivl, rid)) continue;
+        if (slot < 0 || !slot_start(slot, devi, kind, c[k].ep, c[k].ivl, rid)) {
+            logf_("interface %d: slot setup failed, retry device", c[k].iface);
+            return false;
+        }
     }
     dev_what(devi);
     return true;
@@ -885,6 +938,8 @@ static bool enumerate(int devi, int port)
 
 static void forget(int devi)
 {
+    valid55=false;
+    drive_remove(devi);
     if (!s_dev[devi].used) return;
     slots_release(devi);
     iss_drop_dev(devi);
@@ -898,9 +953,12 @@ static void forget(int devi)
 static void reseat(void)
 {
     if (free_slot() < 0) return;
-    for (int i = 0; i < MAX_ISS; i++) {
+    /* As on first attach, give waiting controllers priority over mice. */
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < MAX_ISS; i++) {
+        if ((s_iss[i].kind == USB_KIND_MOUSE) != (pass == 1)) continue;
         int d = s_iss[i].devi;
         if (!s_iss[i].used || !s_dev[d].used || !s_dev[d].port || s_dev[d].reseat) continue;
+        if (!usb_role_allowed(usb_get_roles(s_dev[d].vid,s_dev[d].pid),s_iss[i].kind)) continue;
         logf_("port %d: a poll slot is free: %04X:%04X is set up again", s_dev[d].port, s_dev[d].vid, s_dev[d].pid);
         s_dev[d].reseat = true;
         return;
@@ -909,6 +967,8 @@ static void reseat(void)
 
 static void reset_all(void)
 {
+    valid55=false;
+    drive_remove(-1);
     for (int i = 0; i < MAX_DEV; i++) s_dev[i].used = false;
     for (int i = 0; i < 4; i++) s_slot_dev[i] = -1;
     memset(s_iss, 0, sizeof s_iss);
@@ -1115,15 +1175,23 @@ int usb_errlog_text(char *out, size_t n)
 }
 
 /* ------------------------------------------------------------------ service */
-bool usb_service(void)
+bool usb_service(bool (*yield_ports)(void))
 {
     if (shell_version() < 3) {
         s.state = USB_ST_NOBLOCK;
         return false;
     }
     int st = shell_creg_r8(R_STATUS);
+    /* R_STATUS is read-only. Confirm a missed read before discarding a
+     * working bus. A real detach stays latched until explicitly cleared. */
+    if (st < 0 && s.state == USB_ST_READY) st = shell_creg_r8(R_STATUS);
     if (st < 0) {
         s.state = USB_ST_NOBLOCK;
+        if (!s_dpad_done) { /* once per core: DOSPGA's game pad block, if it has one */
+            s_dpad_done = true;
+            dpad_program();
+        }
+        if (s_dpad_on) dpad_watch();
         return false;
     }
     bool line = st & 0x04, dp = st & 1, dn = st & 2, detached = st & 0x08;
@@ -1147,7 +1215,12 @@ bool usb_service(void)
                 if (enumerate(0, 0) && (!s_dev[0].hub || hub_setup())) {
                     s.state = USB_ST_READY;
                     s.fails = 0;
-                    if (s_dev[0].hub) hub_scan(1, MAX_PORTS);
+                    /* Finish the current port before yielding. The regular
+                     * READY scan picks up any remaining ports if Play fails. */
+                    for (int p = 1; s_dev[0].hub && p <= s_dev[0].nports && p <= MAX_PORTS; p++) {
+                        if (yield_ports && yield_ports()) break;
+                        hub_scan(p, p);
+                    }
                     summary();
                 } else {
                     logf_("set-up failed");
@@ -1259,9 +1332,127 @@ bool usb_service(void)
     return s.state == USB_ST_READY;
 }
 
+/* ------------------------------------------------------------------ DOSPGA's game pad
+ * DOSPGA keeps its own USB host, with a pad block (gw_dos_pad) that takes a
+ * poll slot's map and stick entries at 0x400-0x47F. When a core is loaded the
+ * gamepad the menu had set up (player 1 first) is remembered; when the new
+ * core turns out to have that block, the pad's set-up goes to it, with the
+ * layout saved for that core if there is one. Enabling the block makes
+ * DOSPGA enumerate its bus again, so a pad already plugged in is found. */
+#define DP_EN 0x400
+#define DP_RID 0x405
+#define DP_ID 0x40D
+#define DP_IF 0x40E
+#define DP_AXES 0x410
+#define DP_MAP 0x440
+#define DP_ID_VALUE 0xD5
+static struct {
+    bool valid;
+    uint16_t vid, pid;
+    slotx_t x;
+} s_dpad;
+
+/* Remembered when a gamepad slot starts (player 1 preferred), so later
+ * clearing of the slots (a core switch, an unplug) does not lose it. */
+static bool s_dpad_loaded; /* tried the saved copy (NVS "tl"/"dpad") since start-up */
+
+/* The last gamepad is kept in NVS too, so a restart of the S3, or a pad
+ * plugged in only after DOSPGA started, still gets its set-up. Written only
+ * when it changes. */
+static void dpad_load(void)
+{
+    if (s_dpad_loaded) return;
+    s_dpad_loaded = true;
+    if (s_dpad.valid) return;
+    nvs_handle_t h;
+    size_t n = sizeof s_dpad;
+    if (nvs_open("tl", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_blob(h, "dpad", &s_dpad, &n) != ESP_OK || n != sizeof s_dpad) memset(&s_dpad, 0, sizeof s_dpad);
+    nvs_close(h);
+}
+
+static void dpad_remember_slot(int slot)
+{
+    dpad_load();
+    if (s_dpad.valid && s_sx[slot].player != 0 && s_dpad.x.player == 0) return;
+    typeof(s_dpad) was = s_dpad;
+    memset(&s_dpad, 0, sizeof s_dpad);   /* padding too, so the comparison below is exact */
+    s_dpad.valid = true;
+    s_dpad.vid = s_dev[s_slot_dev[slot]].vid;
+    s_dpad.pid = s_dev[s_slot_dev[slot]].pid;
+    s_dpad.x = s_sx[slot];
+    if (s_dpad.x.nf >= 0 && s_dpad.x.nf < MAX_FIELDS)   /* unused fields: zero, so an unchanged pad compares equal */
+        memset(&s_dpad.x.f[s_dpad.x.nf], 0, sizeof(rfield_t) * (MAX_FIELDS - s_dpad.x.nf));
+    if (!memcmp(&was, &s_dpad, sizeof s_dpad)) return;
+    nvs_handle_t h;
+    if (nvs_open("tl", NVS_READWRITE, &h) == ESP_OK) {
+        if (nvs_set_blob(h, "dpad", &s_dpad, sizeof s_dpad) == ESP_OK) nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void dpad_remember(void)
+{
+    for (int i = 0; i < 4; i++)
+        if (s_slot_dev[i] >= 0 && s_slot_kind[i] == 1 && s_sx[i].player == 0) dpad_remember_slot(i);
+}
+
+static void dpad_program(void)
+{
+    if (shell_creg_r8(DP_ID) != DP_ID_VALUE) return;
+    s_dpad_on = true;
+    dpad_load();
+    if (!s_dpad.valid) {
+        logf_("game pad block: no gamepad known yet; use the pad once in the main menu");
+        return;
+    }
+    const slotx_t *x = &s_dpad.x;
+    uint32_t st = 0;
+    int core = shell_cmd(SH_STATUS, 0, &st) ? (int)((st >> 24) & 0xFF) : -1;
+    uint8_t map[64];
+    int layout = padlayout_load(s_dpad.vid, s_dpad.pid, x->iface, core, map);
+    if (layout == PADLAYOUT_AUTO) memcpy(map, x->automap, 64);
+    else map_migrate(x, map);
+    bool ok = shell_creg_w8(DP_EN, 0) && shell_creg_w8(DP_RID, x->rid) && shell_creg_w8(DP_IF, x->iface) &&
+              shell_creg_write(DP_AXES, x->ax, 4) && shell_creg_write(DP_MAP, map, 64) && shell_creg_w8(DP_EN, 1);
+    logf_("game pad block: %04x:%04x interface %d, report ID %d, %s layout: %s", s_dpad.vid, s_dpad.pid, x->iface, x->rid,
+          layout == PADLAYOUT_CORE ? "this core's" : layout == PADLAYOUT_DEFAULT ? "the stored" : "the automatic",
+          ok ? "set" : "write failed");
+}
+
+/* DOSPGA's pad block diagnostics (0x408-0x40B: USB host stage, error, reports
+ * mapped, {present, USB present, blocked, -, mapper state}), once a second:
+ * a change of stage, error or flags goes to the USB log with the count, so a
+ * pad that stops answering leaves a trail without anyone watching. */
+static void dpad_watch(void)
+{
+    static int64_t t;
+    static uint8_t last[7];
+    static bool have;
+    int64_t now = esp_timer_get_time();
+    if (now - t < 1000000) return;
+    t = now;
+    uint8_t d[7]; /* 0x408 stage, error, mapped, flags, 0x40C arrived, -, 0x40E last byte 0 */
+    if (!shell_creg_read(0x408, d, 7)) return;
+    /* a line when the error or flags change, or when reports arrive but are not mapped */
+    bool unmapped = have && d[4] != last[4] && d[2] == last[2];
+    if (have && d[1] == last[1] && (d[3] & 0xE0) == (last[3] & 0xE0) && !unmapped) {
+        memcpy(last, d, 7);
+        return;
+    }
+    logf_("pad block %lld s: error 0x%02X, %u arrived (last byte 0 = 0x%02X), %u mapped, %s%s%s", (long long)(now / 1000000), d[1],
+          d[4], d[6], d[2], d[3] & 0x80 ? "pad present" : "no pad", d[3] & 0x40 ? "" : " (USB: none)",
+          d[3] & 0x20 ? ", game port blocked" : "");
+    memcpy(last, d, 7);
+    have = true;
+}
+
 void usb_core_changed(void)
 {
     /* a new core has a fresh USB block: start over */
+    dpad_remember();
+    s_dpad_done = false;
+    s_dpad_on = false;
     s.log[0] = 0;
     reset_all();
     s.state = USB_ST_NOBLOCK;
@@ -1314,6 +1505,8 @@ int usb_issues(usb_issue_t *out, int max)
             if (u->port) n = iss_put(out, n, max, u, u->port, 0, USB_ISS_NESTED);
             continue;
         }
+        /* Bulk storage owns no HID poll slot. */
+        if (drive.owner == d) continue;
         bool active = false, listed = false;
         for (int k = 0; k < 4; k++) active |= s_slot_dev[k] == d;
         for (int k = 0; k < MAX_ISS; k++) listed |= s_iss[k].used && s_iss[k].devi == d;
@@ -1328,6 +1521,19 @@ int usb_issues(usb_issue_t *out, int max)
             else if (s_port_tries[p] >= 2) n = iss_put(out, n, max, NULL, p, 0, USB_ISS_SETUP);
         }
     return n;
+}
+
+/* Linux uses its own full-speed boot keyboard host. A receiver advertising
+ * a keyboard is insufficient if its role was disabled or setup failed. */
+bool usb_has_full_speed_keyboard(void)
+{
+    if (s.state != USB_ST_READY || s.speed != USB_SPEED_FULL) return false;
+    for (int i = 0; i < 4; i++) {
+        int dev = s_slot_dev[i];
+        if (dev >= 0 && s_slot_kind[i] == USB_KIND_KEYBOARD &&
+            s_dev[dev].used && !s_dev[dev].reseat) return true;
+    }
+    return false;
 }
 
 bool usb_has_control(void)
@@ -1388,6 +1594,7 @@ bool usb_slot_get(int slot, usb_slot_t *o)
     o->kind = s_slot_kind[slot];
     o->player = s_sx[slot].player;
     o->custom = s_sx[slot].custom;
+    o->iface = s_sx[slot].iface;
     o->layout = s_sx[slot].layout;
     o->core = s_sx[slot].core;
     o->can_setup = s_slot_kind[slot] == 1 && s_sx[slot].nf > 0;
@@ -1462,6 +1669,22 @@ usb_save_t usb_setup_save(int slot, const uint8_t *map64)
     logf_("pad set-up for %04X:%04X%s %s", u->vid, u->pid, own ? " (this core)" : "", stored ? "saved" : "NOT saved");
     if (!stored) return USB_SAVE_FAILED; /* the live mapping stays as it was */
     return kept(apply_model(slot, map64, own ? PADLAYOUT_CORE : PADLAYOUT_DEFAULT));
+}
+
+/* Use the original descriptor, even when the saved pad cannot navigate.
+ * Store blanks for the other actions so they stay free after reconnect. */
+usb_save_t usb_setup_basics(int slot)
+{
+    usb_slot_t pad;
+    if (!usb_slot_get(slot, &pad) || !pad.can_setup || pad.core != PADLAYOUT_MENU_CORE ||
+        pad.layout == PADLAYOUT_CORE) return USB_SAVE_FAILED;
+    uint8_t map[64] = {0};
+    for (int bit = USB_PAD_UP; bit <= USB_PAD_B; ++bit) {
+        const uint8_t *entry = s_sx[slot].automap + 4 * bit;
+        if (!(entry[0] & 0x80)) return USB_SAVE_FAILED;
+        memcpy(map + 4 * bit, entry, 4);
+    }
+    return usb_setup_save(slot, map);
 }
 
 /* Automatic layout: this core's own layout becomes the descriptor's map (it

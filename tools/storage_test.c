@@ -13,6 +13,8 @@
 #include <unistd.h>
 
 #include "nvs.h"
+#include "esp_littlefs.h"
+#include "esp_partition.h"
 #include "arcade.h"
 #include "storage.h"
 
@@ -27,6 +29,35 @@ static int s_bad, s_checks;
             printf("\n");                              \
         }                                              \
     } while (0)
+
+/* Blank flash is the only automatic initialization path. */
+static esp_partition_t part = {8192, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, false};
+static int formats, mount_failure, unreadable, nonempty;
+const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label)
+{
+    CHECK(type==ESP_PARTITION_TYPE_DATA && subtype==ESP_PARTITION_SUBTYPE_ANY &&
+          !strcmp(label, "cores"), "wrong partition");
+    return &part;
+}
+esp_err_t esp_partition_read(const esp_partition_t *p, size_t off, void *buf, size_t n)
+{
+    if (unreadable && off) return ESP_FAIL;
+    memset(buf, 0xff, n);
+    if (nonempty && off+n==p->size) ((unsigned char *)buf)[n-1]=0;
+    return ESP_OK;
+}
+esp_err_t esp_littlefs_format(const char *label)
+{
+    CHECK(!strcmp(label, "cores"), "wrong format target");
+    ++formats;
+    mount_failure = 0;
+    return ESP_OK;
+}
+esp_err_t esp_vfs_littlefs_register(const esp_vfs_littlefs_conf_t *c)
+{
+    CHECK(!c->format_if_mount_failed, "unconditional format");
+    return mount_failure ? ESP_FAIL : ESP_OK;
+}
 
 /* ---- what storage.c needs from elsewhere */
 void sysrom_hidden_drop(void) {}
@@ -112,7 +143,13 @@ static int mains(const char *sys) /* cores the home screen lists for sys: 0 or 1
 int main(void)
 {
     fresh();
-    CHECK(storage_init(), "init");
+    mount_failure = unreadable = 1;
+    CHECK(!storage_init() && formats==0, "read failure must not format");
+    unreadable = 0; nonempty = 1;
+    CHECK(!storage_init() && formats==0, "preserve last nonblank byte");
+    nonempty = 0;
+    CHECK(storage_init() && formats==1, "initialize blank partition");
+    CHECK(storage_init() && formats==1, "remount without formatting");
     char err[200];
 
     /* review of 22dba2d, 1: a sole rank-0 survivor is settled; a lower-slot core joining does not take over */

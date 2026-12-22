@@ -1,3 +1,5 @@
+#include "scratch.h"
+#include "lease.h"
 #include "cardfs.h"
 
 #include <stdio.h>
@@ -21,8 +23,11 @@
 #include "save.h"
 #include "savefile.h"
 #include "sd.h"
+#include "extent.h"
 #include "shell.h"
+#include "tl_bridge.h"
 #include "storage.h"
+#include "state.h"
 #include "sysrom.h"
 #include "volume.h"
 
@@ -34,19 +39,34 @@ static bool s_ready;
 
 static DSTATUS d_init(BYTE p) { return s_ready ? 0 : STA_NOINIT; }
 /* writable only with shell v4 (SD_WRBLK), and only from card_save_write */
+#include "menu.h"
 static bool s_writable;
+#include <stdatomic.h>
+static atomic_bool s_importing;
+bool card_importing(void) { return atomic_load(&s_importing); }
+static int64_t s_import_next;
+static void import_tick(void)
+{
+    if (!s_import_next || esp_timer_get_time() < s_import_next) return;
+    menu_import_pulse();
+    s_import_next = esp_timer_get_time() + 25000;
+}
 static DSTATUS d_status(BYTE p) { return !s_ready ? STA_NOINIT : s_writable ? 0 : STA_PROTECT; }
 static DRESULT d_read(BYTE p, BYTE *buf, DWORD sector, UINT count)
 {
-    for (UINT i = 0; i < count; i++)
+    for (UINT i = 0; i < count; i++) {
         if (!sd_read(sector + i, buf + 512 * i)) return RES_ERROR;
+        import_tick();
+    }
     return RES_OK;
 }
 static DRESULT d_write(BYTE p, const BYTE *buf, DWORD sector, UINT count)
 {
     if (!s_writable) return RES_WRPRT;
-    for (UINT i = 0; i < count; i++)
+    for (UINT i = 0; i < count; i++) {
         if (!sd_write(sector + i, buf + 512 * i)) return RES_ERROR;
+        import_tick();
+    }
     return RES_OK;
 }
 static DRESULT d_ioctl(BYTE p, BYTE cmd, void *buf)
@@ -72,7 +92,20 @@ int card_check(void)
 }
 
 /* Session + shell check + card init. */
-static bool begin(char *msg, size_t n)
+#include "osd.h"
+#include "native.inc"
+#include "binding.h"
+#include "bundles.inc"
+#include "check_file.inc"
+#include "extent_trial.inc"
+static const char *trial_file(struct extent *e, FATFS *fs, const char *vol)
+{
+    if (strcmp(vol, "0:") || fs->fs_type != FS_FAT32 || !native_begin(e, s_sd.sectors) ||
+        fs->volbase != sd_plan(&initial).start[0]) return "native partition or identity";
+    return NULL;
+}
+
+static void ensure_disk_registered(void)
 {
     static bool registered;
     if (!registered) {
@@ -81,11 +114,26 @@ static bool begin(char *msg, size_t n)
         VolToPart[1] = (PARTITION){PDRV, 2}; /* partition 2 (ROMs, optional) */
         registered = true;
     }
-    if (!ops_session_begin(msg, n)) return false;
+}
+
+static bool begin_session(ops_user_t user, char *msg, size_t n, struct extent *trial)
+{
+    if (ops_session_try(user, 1500, msg, n) != OPS_OK) return false;
+    ensure_disk_registered();
     shell_reset_state();
     uint32_t id = 0;
     if (!shell_present(&id)) {
         snprintf(msg, n, "the running core has no tangLoader shell (ID 0x%06lX)", (unsigned long)id);
+        ops_session_end();
+        return false;
+    }
+    if(lease_active() || journal_pending()){
+        snprintf(msg,n,"SD recovery pending");
+        ops_session_end();
+        return false;
+    }
+    if (trial && !trial_hold()) {
+        snprintf(msg,n,"TLRO handoff unavailable");
         ops_session_end();
         return false;
     }
@@ -94,12 +142,29 @@ static bool begin(char *msg, size_t n)
         ops_session_end();
         return false;
     }
+    if (trial && !sd_extent_identity(trial->cid)) {
+        snprintf(msg,n,"TLRO needs a verified SDHC/SDXC card");
+        shell_cmd(SH_SPI_CFG, 255 << 8 | 1, NULL);
+        ops_session_end();
+        return false;
+    }
+    atomic_store(&s_importing, user == OPS_WEB_WRITE);
+    s_import_next = user == OPS_WEB_WRITE ? esp_timer_get_time() : 0;
     s_ready = true;
     return true;
 }
 
+bool card_begin_for(ops_user_t user, char *msg, size_t n)
+{
+    return begin_session(user,msg,n,NULL);
+}
+
+static bool begin(char *msg, size_t n) { return card_begin_for(OPS_OTHER, msg, n); }
+
 static void end(void)
 {
+    atomic_store(&s_importing, false);
+    s_import_next = 0;
     s_ready = false;
     s_writable = false;
     shell_cmd(SH_SPI_CFG, 255 << 8 | 1, NULL); /* CS high, slowest: leave the card idle */
@@ -336,7 +401,7 @@ static int board_of(FIL *f, const uint8_t *hdr, bool trainer)
     }
     /* iNES: only the sizes those boards have are worth a CRC (256 KB PRG; SOROM CHR RAM, EWROM 256 KB CHR) */
     if (hdr[4] != 16 || !((mapper == 1 && hdr[5] == 0) || (mapper == 5 && hdr[5] == 32))) return SAVE_PLAIN;
-    static uint8_t b[4096];
+    static TL_SCRATCH uint8_t b[4096];
     uint32_t crc = 0;
     UINT n = 0;
     int64_t t0 = esp_timer_get_time();
@@ -411,7 +476,7 @@ static void restore_save(const char *rom, const uint8_t *hdr, UINT got, int core
 bool card_save_write(const char *rom, const uint8_t *data, int len, char *msg, size_t n)
 {
     msg[0] = 0;
-    if (!begin(msg, n)) return false;
+    if (!card_begin_for(OPS_SAVE, msg, n)) return false;
     if (shell_version() < 4) {
         snprintf(msg, n, "the running core's shell cannot write the card (v%d)", shell_version());
         end();
@@ -506,7 +571,7 @@ bool card_gameopt_write(const char *rom, int core, const char *text, char *msg, 
  * 0:/ROMS/NES/SAVES/TLTEST.SAV, read back, compare, delete. */
 bool card_save_test(char *msg, size_t n)
 {
-    static uint8_t pat[SAVE_SIZE], chk[SAVE_SIZE];
+    static TL_SCRATCH uint8_t pat[SAVE_SIZE], chk[SAVE_SIZE];
     const char *rom = "0:/ROMS/NES/TLTEST.NES";
     for (int i = 0; i < SAVE_SIZE; i += 4) {
         uint32_t r = esp_random();
@@ -1093,7 +1158,6 @@ static bool launch_zip(const char *path, uint32_t status_ok_mask, char *msg, siz
         ok = false;
         snprintf(msg, n, "%s: the release command failed (the core stays held)", path);
     }
-    f_mount(NULL, vol, 0);
     if (s_reason[0]) snprintf(msg, n, "%s: %s", path, s_reason);
     if (ok) {
         uint32_t s = 0;
@@ -1131,14 +1195,82 @@ static bool launch_zip(const char *path, uint32_t status_ok_mask, char *msg, siz
         if (!ok && s_reason[0]) snprintf(msg, n, "%s: %s", path, s_reason);
     } else if (!msg[0])
         snprintf(msg, n, "%s: failed (see console)", path);
+    f_mount(NULL, vol, 0);
     end();
     return ok;
 }
 
 /* path "" launches the core with no file: only for a core with system ROMs
  * (the length is then 0). */
-bool card_launch(const char *path, uint32_t status_ok_mask, char *msg, size_t n)
+static bool blank_header(const struct extent *e)
 {
+    static uint8_t sector[512];
+    for(unsigned i=0;i<8;i++)
+        if(!sd_native_read(e->base+i,sector) || !setup_blank(sector)) return false;
+    return true;
+}
+
+#include "reinstall.inc"
+
+// 0 refuses, 1 requires fresh local erase consent, 2 continues normal boot.
+static int setup_action(const struct extent *e, bool reinstall)
+{
+    static uint8_t sb[1024];
+    uint8_t saved[16];
+    if(lease_active() || (lease_dirty() && !lease_installer()))return 0;
+    if(reinstall) return reinstall_allowed(e);
+    if(!location_ok(e,false,false))return 0;
+    if(setup_new())return !lease_dirty() && blank_header(e);
+    if(!setup_pending(saved))return 0;
+    if(memcmp(saved,e->cid,16))return blank_header(e);
+    if(!sd_native_read(e->base+2,sb) || !sd_native_read(e->base+3,sb+512))return 0;
+    if(setup_volume(sb))return 2;
+    if(!location_ok(e,false,true))return 0;
+    // A foreign ext4 UUID is never an interrupted copy of this image.
+    if(sb[56]==0x53 && sb[57]==0xef && memcmp(sb+104,setup_uuid,16))return 0;
+    return 1;
+}
+
+// Called only after checking all three images and revalidating the layout.
+static bool commit_setup(const struct extent *e,const linux_approval *approved)
+{
+    if (!location_approved(e,approved->key)) return false;
+    if (approved->reinstall) return reinstall_begin(e);
+    return setup_action(e,false)==1 && location_ok(e,true,false) && setup_stage(approved->key);
+}
+
+int card_setup_preview(linux_approval *request,char *msg,size_t n)
+{
+    struct extent e={0};
+    if(!begin(msg,n))return false;
+    uint32_t st;
+    int ok=0;
+    if(shell_cmd(SH_STATUS,0,&st) && st>>24==1 &&
+       sd_extent_identity(e.cid) && native_begin(&e,s_sd.sectors)){
+        ok=setup_action(&e,request->reinstall);
+        if(!native_confirm(&e))ok=0;
+    }
+    if(ok)location_key(request->key,&e);
+    else if(request->reinstall)snprintf(msg,n," Check original Linux card and partition 3");
+    else snprintf(msg,n," Need unused 16 GiB Linux partition in slot 3");
+    end();
+    return ok;
+}
+
+static bool launch_file(const char *path,uint32_t status_ok_mask,char *msg,size_t n,
+                        const linux_approval *approved);
+bool card_launch(const char *path,uint32_t mask,char *msg,size_t n)
+{
+    return launch_file(path,mask,msg,n,NULL);
+}
+bool card_setup_install(const linux_approval *request,char *msg,size_t n)
+{
+    return request && launch_file(TL_INSTALL,1,msg,n,request);
+}
+static bool launch_file(const char *path,uint32_t status_ok_mask,char *msg,size_t n,
+                        const linux_approval *approved)
+{
+    tl_launch_set("");
     s_launch_status = s_launch_info = 0;
     s_launch_core = -1;
     s_launch_streamed = false;
@@ -1156,7 +1288,25 @@ bool card_launch(const char *path, uint32_t status_ok_mask, char *msg, size_t n)
     }
     if (is_zip(path)) return launch_zip(path, status_ok_mask, msg, n); /* an arcade set */
     card_zip_forget(); /* another game: the kept arcade files go */
-    if (!begin(msg, n)) return false;
+    struct extent trial = {0};
+    check_image checked={0};
+    bool request_rw=!strcasecmp(path,TL_NORMAL);
+    bool checking=request_rw && lease_next_check();
+    bool install=!strcasecmp(path,TL_INSTALL);
+    if(install != (approved!=NULL)){
+        snprintf(msg,n,"Use Linux setup on the TV");return false;
+    }
+    static uint8_t sb[1024];
+    bool writing=install || request_rw;
+    bool ro=writing;
+    if(writing && !checking && lease_dirty() && !(install && lease_installer())){
+        snprintf(msg,n,"Writable launch disabled or manual check needed");
+        return false;
+    }
+    if(checking)path=TL_CHECK;
+    if (!begin_session(OPS_OTHER,msg,n,ro ? &trial : NULL)) return false;
+    if(writing) printf("Linux launch %s before seal active=%d dirty=%d installer=%d\n",
+                       path,lease_active(),lease_dirty(),lease_installer());
     uint32_t st0 = 0;
     if (shell_cmd(SH_STATUS, 0, &st0)) s_launch_core = (int)((st0 >> 24) & 0xFF);
     /* the core's system ROMs: its own descriptor is the authority */
@@ -1194,7 +1344,28 @@ bool card_launch(const char *path, uint32_t status_ok_mask, char *msg, size_t n)
             snprintf(msg, n, "%s: %s", what, s_reason);
             r = FR_INVALID_OBJECT; /* stop; the message is set */
         }
+        if (r == FR_OK && ro) {
+            const char *err = nsr ? "unexpected system ROMs" : trial_file(&trial,&fs,vol);
+            if (err) {
+                snprintf(msg,n,"TLRO refused: %s",err);
+                r = FR_INVALID_OBJECT;
+            }
+        }
+        if (r == FR_OK && writing) r = linux_bundle_path(install,checking,&path);
         if (r == FR_OK && !nofile) r = f_open(&f, path, FA_READ);
+
+        static FILINFO info;
+        if(r==FR_OK && writing && (s_launch_core!=10 || !linux_image_live() ||
+           f_size(&f)!=(install ? 6401560u : checking ? 3966140u : 4104220u) ||
+           (install ? (!location_approved(&trial,approved->key) ||
+              setup_action(&trial,approved->reinstall)!=1 || f_stat(TL_NORMAL,&info)!=FR_OK ||
+              info.fsize!=4104220u || f_stat(TL_CHECK,&info)!=FR_OK || info.fsize!=3966140u)
+            : (!sd_native_read(trial.base+2,sb) || !sd_native_read(trial.base+3,sb+512) ||
+               !location_ok(&trial,false,false) || !setup_match(trial.cid,sb,false))))){
+            f_close(&f);
+            snprintf(msg,n,"Linux card, core or bundle mismatch");
+            r=FR_INVALID_OBJECT;
+        }
         if (r == FR_OK && !nofile) r = f_read(&f, hdr, sizeof hdr, &got);
         if (r == FR_OK && !nofile) {
             f.cltbl = clmt;
@@ -1206,7 +1377,7 @@ bool card_launch(const char *path, uint32_t status_ok_mask, char *msg, size_t n)
     if (mounted && r == FR_OK && !msg[0]) {
         uint32_t size = nofile ? 0 : f_size(&f);
         sectors = (size + 511) / 512;
-        ok = shell_cmd(SH_CORE_CTRL, 1, NULL);              /* hold: loading */
+        ok = writing ? osd_linux_boot(100) : shell_cmd(SH_CORE_CTRL, 1, NULL);
         /* system ROMs, each whole to its stream address, before the length */
         static FIL sf;
         static DWORD sclmt[64];
@@ -1257,11 +1428,37 @@ bool card_launch(const char *path, uint32_t status_ok_mask, char *msg, size_t n)
             ok = false;
             snprintf(msg, n, "%s: the core's options could not be set", what);
         }
-        if (ok) shell_cmd(SH_CORE_CTRL, 0, NULL);            /* release: the core starts */
+        if (ok && writing && !stream_proof(&trial,size,checking,install,&checked)) {
+            snprintf(msg,n,"Linux stream verification failed");
+            ok=false;
+        }
+        if (ok && writing && !shell_cmd(SH_FLAGS_CLR,1,NULL)) {
+            snprintf(msg,n,"Linux restart flag not cleared");
+            ok=false;
+        }
+        if (ok && writing && (!native_confirm(&trial) ||
+            (install ? !commit_setup(&trial,approved)
+                     : (!sd_native_read(trial.base+2,sb) || !sd_native_read(trial.base+3,sb+512) ||
+                        !location_ok(&trial,true,false) || !setup_match(trial.cid,sb,true))))){
+            snprintf(msg,n,"Linux storage identity not confirmed");
+            ok=false;
+        }
+        if(ok && writing) printf("Linux %s bound at LBA %lu before seal\n",
+                                 install?"setup":"identity",(unsigned long)trial.base);
+        if (ok && ro && !trial_seal(&trial,writing?&checked:NULL)) {
+            snprintf(msg,n,"TLRO identity or seal failed");
+            ok = false;
+        }
+        if (ok) {
+            bool released = shell_cmd(SH_CORE_CTRL, 0, NULL);
+            if (ro && !released) {
+                snprintf(msg,n,"TLRO release unconfirmed");
+                ok = false;
+            }
+        }
         /* a failed load leaves the core held: never run on a partial file */
     } else if (mounted && !nofile && r == FR_OK)
         f_close(&f);
-    if (mounted) f_mount(NULL, vol, 0);
     if (r != FR_OK && !msg[0]) snprintf(msg, n, "%s: %s", what, fr_str(r));
     int64_t ms = (esp_timer_get_time() - t0) / 1000;
     if (ok) {
@@ -1270,6 +1467,8 @@ bool card_launch(const char *path, uint32_t status_ok_mask, char *msg, size_t n)
         vTaskDelay(pdMS_TO_TICKS(20));
         /* every bit of the mask, and never bit 1 ("cannot run this file" wins over "loaded") */
         ok = shell_cmd(SH_STATUS, 0, &st) && (((st >> 8) & status_ok_mask) == status_ok_mask) && !((st >> 8) & 2);
+        if (ok && ro && shell_creg_r8(0xb12)!=2) ok = false;
+        if (ok && ro) {osd_sd_watch();}
         s_launch_status = (st >> 8) & 0xFFFF;
         if (s_launch_status & 2) read_fail_msg(); /* before the menu core replaces this one */
         uint32_t lo = 0;
@@ -1280,8 +1479,11 @@ bool card_launch(const char *path, uint32_t status_ok_mask, char *msg, size_t n)
                  (unsigned long)((st >> 8) & 0xFFFF));
     } else if (!msg[0])
         snprintf(msg, n, "%s: streaming failed (see console)", what);
+    if (mounted) f_mount(NULL, vol, 0);
     end();
     return ok;
 }
 
 const char *card_fr_str(int r) { return fr_str((FRESULT)r); }
+
+#include "remount.inc"

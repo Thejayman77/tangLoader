@@ -8,7 +8,9 @@
 // Copyright (C) 2026 JSJ Designs LLC. GPLv3.
 
 module tl_audio_ctl #(
-	parameter [4:0] LEVEL0 = 5'd18      // until the MCU writes its saved level
+	parameter [4:0] LEVEL0 = 5'd18,
+	parameter ROUTABLE = 0,
+	parameter DVI_SELECT = 0
 ) (
 	input             clk,
 	input             creg_req,
@@ -20,7 +22,9 @@ module tl_audio_ctl #(
 	input             vol_up,
 	input             vol_down,
 	output     [4:0]  level,
-	output            mute
+	output            mute,
+	output reg [1:0]  route = 1,
+	output reg        speaker_dvi = 0
 );
 	reg [4:0] lv = LEVEL0;
 	reg       mu = 0;
@@ -34,7 +38,16 @@ module tl_audio_ctl #(
 			case (creg_addr[7:0])
 			8'h00: begin creg_rdata <= {3'd0, lv}; if (creg_we) lv <= creg_wdata[4:0]; end
 			8'h01: begin creg_rdata <= {7'd0, mu}; if (creg_we) mu <= creg_wdata[0]; end
-			default: creg_rdata <= 8'h00;
+			8'h02: begin
+                // Signature distinguishes routing support from old cores reading zero.
+                creg_rdata <= ROUTABLE ? {6'b101010, route} : 0;
+                if (ROUTABLE && creg_we && creg_wdata[1:0] != 0) route <= creg_wdata[1:0];
+            end
+            8'h03: begin
+                creg_rdata <= DVI_SELECT ? {7'h68, speaker_dvi} : 0;
+                if (DVI_SELECT && creg_we) speaker_dvi <= creg_wdata[0];
+            end
+            default: creg_rdata <= 8'h00;
 			endcase
 		end else begin
 			if (vol_up && lv != 5'd31) lv <= lv + 1'd1;

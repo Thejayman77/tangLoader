@@ -17,11 +17,13 @@
 #define BIT(b) (1u << (b))
 #define DIRS (BIT(USB_PAD_UP) | BIT(USB_PAD_DOWN) | BIT(USB_PAD_LEFT) | BIT(USB_PAD_RIGHT))
 #define HOLD_US 2000000 /* holding a control this long: skip (learn all) or none (one row) */
+#define RESET_US 3000000
 #define PICK_US 15000000
 
 enum { ST_LIST, ST_PICK, ST_TABLE, ST_REL, ST_WAIT, ST_HOLD };
-enum { R_DEV, R_ISSUE, R_SWAP, R_SETUP, R_TURBO, R_BACK };
+enum { R_DEV, R_ISSUE, R_SWAP, R_SETUP, R_RESET, R_TURBO, R_BACK };
 #define MAX_ISSUE_ROWS 4
+#define MAX_ROWS (4 + MAX_ISSUE_ROWS + 4 + 4) /* devices, issues, actions, pad resets */
 
 static const struct {
     int bit;
@@ -49,7 +51,8 @@ static uint8_t s_base[4][64], s_cur[64], s_work[64], s_e[4];
 static uint8_t s_before[64]; /* the live map when learning began: back on a failed save */
 static const uint8_t s_blank[64];
 static int s_slot, s_dev, s_row, s_learned;
-static int64_t s_t0, s_rep;
+static int64_t s_t0, s_rep, s_reset_start = -1;
+static int s_seconds, s_conflict;
 static uint16_t s_prev;
 static char s_name[32];
 
@@ -81,6 +84,9 @@ static int rows_build(int *kind, int *arg)
     for (int i = 0; i < ni; i++) kind[n] = R_ISSUE, arg[n++] = i;
     kind[n++] = R_SWAP;
     kind[n++] = R_SETUP;
+    if (!s_in_game)
+        for (int i = 0; i < 4; i++)
+            if (usb_slot_get(i, &u) && u.can_setup) kind[n] = R_RESET, arg[n++] = i;
     if (s_in_game && turbo_present()) kind[n++] = R_TURBO;
     kind[n++] = R_BACK;
     return n;
@@ -95,6 +101,7 @@ static void read_rep(int slot, uint8_t *buf)
 
 static void to_list(const char *msg)
 {
+    s_reset_start = -1;
     s_st = ST_LIST;
     s_quiet = true; /* nothing counts until every button is up */
     snprintf(s_msg, sizeof s_msg, "%s", msg ? msg : "");
@@ -102,6 +109,7 @@ static void to_list(const char *msg)
 
 static void to_table(const char *msg)
 {
+    s_reset_start = -1;
     s_st = ST_TABLE;
     s_quiet = true;
     snprintf(s_msg, sizeof s_msg, "%s", msg ? msg : "");
@@ -140,6 +148,7 @@ static void start_learn(bool all, int row)
     s_row = row;
     s_done = false;
     s_learned = 0;
+    s_conflict = -1;
     memcpy(s_before, s_cur, 64);
     memcpy(s_work, s_blank, 64);
     usb_slot_map_write(s_slot, s_blank); /* the pad drives nothing while it is learned */
@@ -169,7 +178,11 @@ static void released(void)
     if (!s_all && s_done) {
         usb_save_t r = usb_setup_save(s_slot, s_cur);
         if (r == USB_SAVE_FAILED) unsaved();
-        to_table(said(r, " Saved", " Could not save: no change"));
+        if (s_conflict >= 0)
+            snprintf(m, sizeof m, (s_before[s_ask[s_row].bit * 4] & 0x80) ? " Swapped %s and %s" : " Set %s, cleared %s",
+                     s_ask[s_row].name, s_ask[s_conflict].name);
+        else snprintf(m, sizeof m, " Saved");
+        to_table(said(r, m, " Could not save: no change"));
     } else if (s_all && s_row >= N_ASK) {
         if (!s_learned) {
             usb_slot_map_write(s_slot, s_cur);
@@ -185,21 +198,110 @@ static void released(void)
         s_st = ST_WAIT;
 }
 
-/* the control in s_e was let go (use it) or held (skip / none) */
+/* Axis thresholds vary with travel. Compare the axis byte and direction,
+ * not the threshold. Buttons and hat directions use their bit or mask. */
+static bool same_control(const uint8_t *a, const uint8_t *b)
+{
+    if (!(a[0] & 0x80) || a[0] != b[0] || a[1] != b[1]) return false;
+    int mode = a[1] & 15;
+    if (mode == 1 || mode == 2 || mode == 4 || mode == 5) return true;
+    return a[2] == b[2] && (mode == 0 || a[3] == b[3]);
+}
+
+/* A single-row edit moves the displaced assignment in the same save.
+ * Learn all works on an empty map, so repeat the prompt on duplicates. */
 static void step_done(bool held)
 {
-    uint8_t *dst = (s_all ? s_work : s_cur) + s_ask[s_row].bit * 4;
-    if (!held) memcpy(dst, s_e, 4), s_learned++;
-    else if (!s_all) memset(dst, 0, 4); /* one row: hold = nothing */
+    uint8_t *map = s_all ? s_work : s_cur;
+    uint8_t *dst = map + s_ask[s_row].bit * 4;
+    if (!held) {
+        for (int i = 0; i < N_ASK; ++i) {
+            uint8_t *other = map + s_ask[i].bit * 4;
+            if (i == s_row || !same_control(other, s_e)) continue;
+            if (s_all) {
+                snprintf(s_msg, sizeof s_msg, " Already used by %s", s_ask[i].name);
+                return;
+            }
+            /* A blank row takes an occupied button by clearing its former
+             * action. Never silently remove menu navigation in the process. */
+            if (s_ask[i].bit <= USB_PAD_B && (!(dst[0] & 0x80) || same_control(dst, s_e))) {
+                snprintf(s_msg, sizeof s_msg, " Remap %s first", s_ask[i].name);
+                s_conflict = -1;
+                return;
+            }
+            if (s_conflict < 0 || s_ask[i].bit <= USB_PAD_B) s_conflict = i;
+        }
+        if (s_conflict >= 0) {
+            /* Old maps can have more than one owner. Move the displaced
+             * control once and remove any remaining duplicate bindings. */
+            for (int i = 0; i < N_ASK; ++i) {
+                uint8_t *other = map + s_ask[i].bit * 4;
+                if (i == s_row || !same_control(other, s_e)) continue;
+                if (i == s_conflict && !same_control(dst, s_e)) memcpy(other, dst, 4);
+                else memset(other, 0, 4);
+            }
+        }
+        memcpy(dst, s_e, 4);
+        s_learned++;
+    } else if (!s_all) memset(dst, 0, 4);
+    s_msg[0] = 0;
     if (s_all) s_row++;
     else s_done = true;
 }
 
-bool pads_service(uint16_t held, uint16_t pressed)
+static void reset_layout(void)
+{
+    usb_save_t r = s_in_game ? usb_setup_forget(s_slot) : usb_setup_basics(s_slot);
+    if (r != USB_SAVE_FAILED && !usb_read_map(s_slot, s_cur))
+        to_list(" Reset saved, reopen setup");
+    else to_table(said(r, s_in_game ? " Automatic layout restored" : " Reset to directions and A/B", " Could not change the layout"));
+}
+
+/* Consume only a deliberate hold on one pad. Releasing, moving,
+ * changing devices or closing the screen cancels the countdown. */
+static bool reset_hold(int slot, uint16_t held, uint16_t pressed, bool edge, int64_t now, bool *redraw)
+{
+    static int target;
+    static usb_slot_t original;
+    usb_slot_t u;
+    if (slot < 0 || *redraw || held != BIT(USB_PAD_RIGHT) || (pressed & ~BIT(USB_PAD_RIGHT)) ||
+        !usb_slot_get(slot, &u) || !u.can_setup) {
+        if (s_reset_start >= 0) *redraw = true;
+        s_reset_start = -1;
+        return false;
+    }
+    if (edge || (pressed & BIT(USB_PAD_RIGHT))) {
+        original = u;
+        target = slot;
+        s_reset_start = now;
+        s_seconds = 3;
+        s_msg[0] = 0;
+        *redraw = true;
+    } else if (s_reset_start >= 0) {
+        int64_t elapsed = now - s_reset_start;
+        if (target != slot || original.vid != u.vid || original.pid != u.pid || original.iface != u.iface ||
+            original.dev != u.dev || original.layout != u.layout) {
+            s_reset_start = -1;
+            *redraw = true;
+        } else if (elapsed >= RESET_US) {
+            if (s_st == ST_LIST)
+                to_list(said(usb_setup_basics(slot), " Reset to directions and A/B", " Reset failed, no change"));
+            else reset_layout();
+            *redraw = true;
+        } else {
+            int seconds = 3 - (int)(elapsed / 1000000);
+            *redraw = seconds != s_seconds;
+            s_seconds = seconds;
+        }
+    }
+    return true;
+}
+
+bool pads_service(uint16_t held, uint16_t pressed, int64_t now)
 {
     if (!s_open) return false;
-    int64_t now = esp_timer_get_time();
     uint16_t down = pressed | (held & ~s_prev);
+    bool right_edge = (held & ~s_prev & BIT(USB_PAD_RIGHT)) != 0;
     s_prev = held;
     if (s_quiet) {
         if (held) return false;
@@ -217,21 +319,24 @@ bool pads_service(uint16_t held, uint16_t pressed)
     const uint16_t ok_bits = BIT(USB_PAD_A) | BIT(USB_PAD_START);
 
     if (s_st == ST_LIST) {
-        int kind[12], arg[12], n = rows_build(kind, arg);
+        int kind[MAX_ROWS], arg[MAX_ROWS], n = rows_build(kind, arg);
         if (s_sel >= n) s_sel = n - 1;
         if (down & BIT(USB_PAD_UP)) s_sel = (s_sel + n - 1) % n, redraw = true;
         if (down & BIT(USB_PAD_DOWN)) s_sel = (s_sel + 1) % n, redraw = true;
+        int k = kind[s_sel];
+        if (reset_hold(k == R_RESET ? arg[s_sel] : -1, held, pressed, right_edge, now, &redraw))
+            return redraw;
         bool lr = down & (BIT(USB_PAD_LEFT) | BIT(USB_PAD_RIGHT));
         bool ok = down & ok_bits;
         if (down & (BIT(USB_PAD_LEFT) | BIT(USB_PAD_RIGHT) | ok_bits | BIT(USB_PAD_B))) s_msg[0] = 0, redraw = true;
-        int k = kind[s_sel];
+        if (redraw) s_msg[0] = 0;
         if ((lr || ok) && k == R_DEV && usb_slot_get(arg[s_sel], &u)) usb_set_player(arg[s_sel], !u.player);
         if (ok && k == R_SWAP) {
             for (int i = 0; i < n; i++)
                 if (kind[i] == R_DEV && usb_slot_get(arg[i], &u)) usb_set_player(arg[i], !u.player);
             snprintf(s_msg, sizeof s_msg, " Players swapped");
         }
-        if (ok && k == R_SETUP) start_pick();
+        if ((ok || (down & BIT(USB_PAD_RIGHT))) && k == R_SETUP) start_pick();
         if ((lr || ok) && k == R_TURBO) turbo_set((turbo_get() + ((down & BIT(USB_PAD_LEFT)) ? 3 : 1)) & 3);
         if ((ok && k == R_BACK) || (down & BIT(USB_PAD_B))) s_open = false;
         return redraw;
@@ -252,7 +357,10 @@ bool pads_service(uint16_t held, uint16_t pressed)
             snprintf(s_name, sizeof s_name, "%s", u.name);
             s_slot = i;
             s_dev = u.dev;
-            usb_read_map(i, s_cur);
+            if (!usb_read_map(i, s_cur)) {
+                to_list(" Cannot read pad layout");
+                return true;
+            }
             s_tsel = T_ALL;
             to_table(NULL); /* (the press that chose the pad is ignored: quiet) */
             return true;
@@ -270,7 +378,9 @@ bool pads_service(uint16_t held, uint16_t pressed)
     if (s_st == ST_TABLE) {
         if (down & BIT(USB_PAD_UP)) s_tsel = (s_tsel + t_n() - 1) % t_n(), redraw = true;
         if (down & BIT(USB_PAD_DOWN)) s_tsel = (s_tsel + 1) % t_n(), redraw = true;
-        if (down & (ok_bits | BIT(USB_PAD_B))) s_msg[0] = 0, redraw = true;
+        if (reset_hold(s_tsel == T_AUTO && !inherits() ? s_slot : -1, held, pressed, right_edge, now, &redraw))
+            return redraw;
+        if (redraw || (down & (ok_bits | BIT(USB_PAD_B)))) s_msg[0] = 0, redraw = true;
         if (down & BIT(USB_PAD_B)) {
             to_list(NULL);
             return true;
@@ -285,11 +395,8 @@ bool pads_service(uint16_t held, uint16_t pressed)
                 else to_table(said(r, " This core has its own layout now", " Could not save a layout for this core"));
             } else if (inherits()) to_table(" Choose a layout for this core only first");
             else if (s_tsel == T_ALL) start_learn(true, 0);
-            else if (s_tsel == T_AUTO) {
-                usb_save_t r = usb_setup_forget(s_slot);
-                usb_read_map(s_slot, s_cur);
-                to_table(said(r, " Back to the automatic layout", " Could not change the layout"));
-            } else start_learn(false, s_tsel - 1);
+            else if (s_tsel == T_AUTO) reset_layout();
+            else start_learn(false, s_tsel - 1);
         }
         return redraw;
     }
@@ -340,7 +447,7 @@ void pads_render(pads_put_fn put, int cols, int rows, int top)
     bool wide = cols >= 48;
     if (s_st == ST_LIST) {
         put(top, 0, " Controllers", PA_HEAD, cols);
-        int kind[12], arg[12], n = rows_build(kind, arg);
+        int kind[MAX_ROWS], arg[MAX_ROWS], n = rows_build(kind, arg);
         int avail = rows - 2 - (top + 1), first = s_sel >= avail ? s_sel - avail + 1 : 0;
         int nw = cols - 13;
         usb_slot_t u;
@@ -362,7 +469,13 @@ void pads_render(pads_put_fn put, int cols, int rows, int top)
                 break;
             }
             case R_SWAP: snprintf(t, sizeof t, "  Swap players"); break;
-            case R_SETUP: snprintf(t, sizeof t, "  Set up a pad"); break;
+            case R_SETUP: snprintf(t, sizeof t, "  Set up a pad  (A or Right)"); break;
+            case R_RESET:
+                usb_slot_get(arg[i], &u);
+                if (i == s_sel && s_reset_start >= 0)
+                    snprintf(t, sizeof t, "  Keep holding Right... %d", s_seconds);
+                else snprintf(t, sizeof t, "  Reset P%d: hold Right 3s", u.player + 1);
+                break;
             case R_TURBO: snprintf(t, sizeof t, "  %-*s< %s>", cols - 12, "Turbo X/Y", turbo_name(turbo_get())); break;
             default: snprintf(t, sizeof t, "  Back"); break;
             }
@@ -371,6 +484,13 @@ void pads_render(pads_put_fn put, int cols, int rows, int top)
         bool issues = false;
         for (int i = 0; i < n; i++) issues |= kind[i] == R_ISSUE;
         if (s_msg[0]) put(rows - 2, 0, s_msg, PA_MSG, cols);
+        else if (s_sel < n && kind[s_sel] == R_RESET) {
+            usb_slot_get(arg[s_sel], &u);
+            snprintf(t, sizeof t, " %.31s", u.name);
+            put(rows - 2, 0, t, PA_MSG, cols);
+            put(rows - 1, 0, " Keeps directions and A/B only", PA_HELP, cols);
+            return;
+        }
         else if (issues) put(rows - 2, 0, " Some USB devices are not in use: details on the web page", PA_MSG, cols);
         else put(rows - 2, 0, " Left/Right: player  * = set up", PA_HELP, cols);
         put(rows - 1, 0, " A choose   B back", PA_HELP, cols);
@@ -395,7 +515,10 @@ void pads_render(pads_put_fn put, int cols, int rows, int top)
         for (int i = first; i < t_n() && i - first < avail; i++) {
             int a = i == s_tsel ? PA_SEL : PA_BODY;
             if (i == T_ALL) snprintf(t, sizeof t, "  Learn all, one by one");
-            else if (i == T_AUTO) snprintf(t, sizeof t, "  Automatic layout");
+            else if (i == T_AUTO) {
+                if (s_reset_start >= 0) snprintf(t, sizeof t, "  Keep holding Right... %d", s_seconds);
+                else snprintf(t, sizeof t, "%s", s_in_game ? "  Automatic layout (reset)" : "  Reset to basics (D-pad + A/B)");
+            }
             else if (i == t_back()) snprintf(t, sizeof t, "  Back");
             else if (s_in_game && i == T_LAY)
                 snprintf(t, sizeof t, own ? "  Back to the default layout" : "  Use a layout for %s only", cn);
@@ -409,6 +532,7 @@ void pads_render(pads_put_fn put, int cols, int rows, int top)
         }
         if (s_msg[0]) put(rows - 2, 0, s_msg, PA_MSG, cols);
         else if (s_in_game && !own) put(rows - 2, 0, " The default layout: edit it from the main menu", PA_HELP, cols);
+        else if (s_tsel == T_AUTO) put(rows - 2, 0, " A or hold Right 3s to reset", PA_HELP, cols);
         else put(rows - 2, 0, " A: press its new button", PA_HELP, cols);
         put(rows - 1, 0, " B back", PA_HELP, cols);
         return;
@@ -421,6 +545,7 @@ void pads_render(pads_put_fn put, int cols, int rows, int top)
         snprintf(t, sizeof t, "   (NES: %s)", s_ask[s_row].nes);
         put(top + 3, 0, t, PA_BODY, cols);
     }
+    if (s_msg[0]) put(top + 4, 0, s_msg, PA_MSG, cols);
     put(top + 5, 0, s_all ? " Hold any button 2 s: skip" : " Hold any button 2 s: none", PA_BODY, cols);
     if (s_st == ST_HOLD) {
         int64_t h = esp_timer_get_time() - s_t0;

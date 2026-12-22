@@ -1,0 +1,152 @@
+tangUX (V2)
+
+tangUX is a Linux-based environment running on the Nano's FPGA. Its files live on a
+separate 16 GiB Linux partition of the microSD card, next to your games on
+the first FAT32 partition. Installing Linux erases that Linux partition, and
+only that one. Back up the card before you start.
+
+What you need
+- A tangLoader V2 setup that already works (INSTALL.txt steps 1-9).
+- A full-speed USB boot keyboard with F12. Connect it before setup or
+  launch and keep it connected through exit. If you use a wireless
+  receiver, check that the keyboard can navigate the loader first.
+  A gamepad alone cannot exit Linux.
+- A microSD card of 32 GB or larger, with an MBR partition table, a FAT32
+  first partition and at least 16 GiB of free, unpartitioned space after
+  it. GPT and exFAT cards are not supported.
+- The linux folder in the release pack. Paths below are relative to it.
+
+1. Prepare the card
+For DOS and Linux on the same card, start with the DOSPGA image as
+described in INSTALL.txt step 8. Keep its first partition and skip the
+formatting example below. Inspect the space after it in step 4.
+
+For a blank Linux and games card, make an MBR card with one FAT32 partition of about
+8 GiB in slot 1, starting at 4 MiB, with 32 KiB clusters and two FATs, and
+leave the rest of the card unpartitioned. Keep slots 2-4 empty.
+A 16 GB card is too small even when empty. Games and Linux can share one
+32 GB or larger card. The web page shows the reported capacity in GB.
+A card whose FAT32 partition fills the whole card has free file space but no
+partition space. The loader reports this and leaves the card alone; it never
+resizes FAT32. Use a separately prepared card in that case.
+
+2. Copy the Linux files
+Open sd and copy its contents to the root of the FAT32 partition. Merge
+ROMS with your existing ROMS folder. Never replace the whole folder.
+Stop and check before overwriting any file. Check these paths on the card:
+
+    ROMS/LINUX/TLU77.TLX
+    ROMS/LINUX/CHECK.TLX
+    ROMS/LINUX/INSTALL.TLX
+    ROMS/INFO/APPS.TSV and the .ART files
+
+If you want DOS shortcuts too, do the optional file steps below now.
+Eject the card from the computer, insert it in the powered-off Nano
+and start the loader.
+
+3. Add the Linux core
+In the web page's Add core tab, upload core/Linux.tlc to a free slot. It
+needs no System or file types. Linux appears on the TV home screen.
+
+4. Check the card and create the Linux partition
+In the web page's Board tab, under Linux storage, press Inspect SD card.
+Then, in order:
+1. Continue only if a proposed slot 3 appears and the range is suitable.
+   Under SD partitions, click Inspect and back up, then Download verified
+   backup. Click Back up card metadata and save the archive. Keep both
+   files off the card. Choose the saved metadata archive and click
+   Verify archive and scan edges.
+2. Review the edge scan of the proposed area. The loader refuses areas
+   with recognized file system signatures. A reused card can still have
+   old data outside the games partition. Only accept the data-loss warning
+   if the whole proposed area can be erased. Stop if you are unsure.
+3. Select the original 512-byte MBR file. Confirm creation only after
+   checking the proposed range. Keep power connected. If a reply is lost,
+   use Check last card operation and inspect again before doing anything else.
+Creating the partition entry does not change any file. Check that your
+games and DOS still work.
+
+5. Install Linux
+For a first installation, the first 4 KiB of partition 3 must be blank.
+If the loader already shows Start Linux, see Reinstall Linux below.
+
+Keep the keyboard connected. On the TV, highlight Set up Linux and
+press Enter. Wait for each prompt before pressing the next key.
+
+  Linux setup (1/2)                   Press Right to review.
+  Confirm Linux installation (2/2)   Press Enter only if everything
+                                     on partition 3 may be erased.
+
+Esc cancels either prompt. If the 30-second confirmation window expires,
+select Set up Linux again.
+
+Installation took about 11 minutes on our 32 GB card. The block counter
+updates every 128 blocks. Keep power connected through
+"Installation complete. Restarting Linux." and wait for the shell prompt.
+Exit Linux before managing the card from the loader web page.
+
+Reinstall Linux
+This deletes your Linux files, including everything under /root. Copy
+anything you want to keep off the card first. The DOS and games partition
+stays in place. Reinstalling is not needed for a normal restart.
+
+Use the original controller and card with the original partition layout.
+Keep the Linux files from step 2 on the FAT32 partition. Do not format
+the card or remove any partitions.
+
+On the TV, open Linux and go to the last entry, Reinstall Linux.
+Press Enter to review the warning. Release the key and wait a moment
+after each prompt appears. Press Right, then wait for the second
+prompt. Press Esc to cancel or Enter to erase and reinstall. These
+confirmations require local input. Keep the keyboard connected and wait
+for the automatic restart.
+
+If the loader cannot verify the original installation, stop and check
+the card and partition layout. If setup was interrupted, choose Continue
+Linux and read the prompt before confirming any further erase.
+
+6. First use
+Linux starts to a shell. Type guide for the commands. Open the desktop
+with desk, or start apps from the loader's Linux menu. F12 saves and returns
+to the loader; wait for the loader to finish saving before switching power
+off. Files in /root are kept on the card; /tmp is in memory only.
+Check once: create a file in /root, press F12, start Linux again and read
+it back.
+
+Network and SSH
+Linux uses the S3's Wi-Fi connection. The web browser, IRC, BBS and Usenet
+apps work without further setup. The SSH and SCP clients are included.
+Hosting SSH and using Network Files require separate pairing with your
+computer. The Linux installation does not include pairing keys.
+
+Recovery
+If a start is interrupted, Linux checks its file system on the next start.
+If the apps fail to start, the login falls back to a plain shell and prints
+the recovery command when one applies.
+
+Optional: DOS shortcuts
+DOS shortcuts put your own DOS games on the loader menu and start them
+directly in DOSPGA.
+- In the Cores tab, set the DOSPGA core's System to DOSPGA and select Main.
+- Create C:\GAMES and add your own DOS games. Copy optional/TL91.COM
+  to the root of the DOS partition. Keep DOS line endings (CRLF) when
+  editing batch files. Use the instructions for your startup file below.
+
+Fresh DOSPGA image from sdcard/mkcard.sh
+  This image has AUTOEXEC.BAT and no FDAUTO.BAT. Copy optional/HOOK.TXT
+  to the root as FDAUTO.BAT. Append this line once at the end of the
+  existing AUTOEXEC.BAT, keeping all its other lines:
+
+    CALL C:\FDAUTO.BAT
+
+Existing FreeDOS setup that already runs FDAUTO.BAT
+  Append the one line from optional/HOOK.TXT to the end of FDAUTO.BAT
+  if missing. Preserve the existing file. Do not add a second startup call.
+
+In the web page's Applications tab, scan GAMES, add the DOS programs
+you want and save. Start DOS stays available. Only native DOS programs
+are offered. Windows programs and recognized DOS extenders are excluded.
+Compatibility depends on the game.
+
+To undo, remove only the line you added. Delete FDAUTO.BAT only if you
+created it for the fresh DOSPGA image. Remove TL91.COM and any TL91.REQ.

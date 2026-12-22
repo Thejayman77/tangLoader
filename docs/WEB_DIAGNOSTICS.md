@@ -39,3 +39,61 @@ hidden. Firmware `4aa0b9c-weblazy` defers that request until Library is opened.
 The normal startup request group subsequently completed in 1.216 s, with
 all full responses received. This does not attribute the earlier longer
 stalls; the diagnostic trace is retained.
+
+## V2 responsiveness trial
+
+The Board page polls every 15 seconds while visible and idle. Periodic
+refreshes reuse the loaded core list when the boot identifier, core
+generation and arcade set generation in `/api/state` are unchanged.
+An explicit Refresh forces a new list. The controller still serves
+`/api/cores` normally to other clients.
+
+`GET /api/diagnostics?ui=1` returns microseconds. The home and game counters
+are separate. `home_polls`, `home_gap_us`, `home_peak_us` describe the number
+of controller polls, the latest interval and the longest interval since
+entering the menu. The matching `game_*` fields describe game status checks.
+These intervals include contention, scans and other work. They cannot tell
+when a physical key was pressed. A new menu session resets the home peak.
+
+- `osd_open_us` measures from processing the detected hotkey through the
+  successful OSD open. It excludes the wait for detection and TV scanout.
+- `first_background_us` measures from entering the menu to the first
+  successful background slot command. It excludes FPGA loading and panel
+  latency. A missing theme can leave this unset.
+- A duration of -1 means there is no sample. The last OSD opening remains
+  available after return and clears on the next game’s first status sample.
+  Existing `?exit=1` continues to report save and
+  return timings separately.
+
+For a board comparison, capture idle samples, then repeat while importing a
+disposable ROM folder. Record requests and key response separately. A busy
+HTTP server can queue a probe before its own handler timer starts.
+
+Treat the `catalog` field in `GET /api/state` as an opaque change token.
+It combines boot ID, storage generation, set generation and arcade discovery
+status generation. A failed discovery or retry can update the web listing
+without forcing a card rescan.
+
+## Measuring input stalls in v2-polish3
+
+Send `POST /api/diagnostics?reset=1` with `X-TangLoader: 1` and an empty
+body just before a trial. This clears the lock counters and the two poll
+windows. It preserves the existing UI totals and peaks. The resets use
+separate critical sections. Start from idle for comparable measurements.
+
+- `GET /api/diagnostics?ui=1` adds `home_window_us` and `game_window_us`.
+  Each peak needs two samples after reset. A new game starts a fresh gap
+  measurement. Stay in the loader for an import trial.
+- `GET /api/diagnostics?locks=1` groups measurements by poll, web_write,
+  crc, art, background, info, library, save and other. For each group,
+  `count` counts successful mutex acquisitions. `timeouts` includes failed
+  immediate tries. `wait_us` sums all waits, including failures.
+  `max_wait_us` and `max_hold_us` are the longest wait and completed hold.
+  A reservation counts once across its enclosed sessions. Probes can fail
+  after acquisition. A hold spanning reset is excluded, and a wait that
+  finishes after reset is charged in full. Link switching and restart holds
+  bypass these counters.
+
+Read both reports after the final item and before cleanup. The HTTP server
+serializes requests, so an in-progress write can delay a diagnostic read.
+The lock report contains maxima and totals, not a timeline of individual stalls.

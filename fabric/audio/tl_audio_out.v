@@ -12,7 +12,7 @@
 //
 // Copyright (C) 2026 JSJ Designs LLC. GPLv3.
 
-module tl_audio_out (
+module tl_audio_out #(parameter ROUTE_SPEAKER = 0) (
 	input             clk48,
 	input             reset,          // clk48 domain
 	input       [4:0] level,          // requested master volume
@@ -22,7 +22,9 @@ module tl_audio_out (
 	output            bclk,
 	output            lrclk,
 	output            data,
-	output            frame_start
+	output            frame_start,
+	output [15:0]     pcm_left, pcm_right,
+	input speaker_enable
 );
 	// level into clk48: take it once two samples agree
 	reg [4:0] l1 = 0, l2 = 0, want = 5'd18;
@@ -88,8 +90,10 @@ module tl_audio_out (
 		ol <= clip(pl);
 		orr <= clip(pr);
 	end
+	assign pcm_left = reset || mute ? 16'd0 : ol;
+	assign pcm_right = reset || mute ? 16'd0 : orr;
 	reg [2:0] div = 0;
 	always @(posedge clk48) div <= reset ? 3'd0 : div + 1'd1;
-	gw_i2s_tx tx (.clk(clk48), .reset(reset), .half_tick(div == 3'd7), .mute(mute),
+	gw_i2s_tx tx (.clk(clk48), .reset(reset), .half_tick(div == 3'd7), .mute(mute || (ROUTE_SPEAKER && !speaker_enable)),
 		.left(ol), .right(orr), .bclk(bclk), .lrclk(lrclk), .data(data), .frame_start(frame_start));
 endmodule

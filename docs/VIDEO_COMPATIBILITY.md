@@ -1,6 +1,6 @@
 # HDMI display compatibility and the corrected timing
 
-V1 targets the UCTRONICS U6104 (UC-595, RTD2660H controller) panel used in
+The reference display is the UCTRONICS U6104 (UC-595, RTD2660H controller) panel used in
 the enclosure. Other displays can be tested and reported by contributors;
 a broad display test matrix is not a release requirement.
 
@@ -25,7 +25,7 @@ The same platform TMDS encoder (`gw_dvi_tx`) produced a working 720p test
 when supplied corrected timing. Replacing the encoder or abandoning the
 panel was not necessary. Both HDMI and plain-DVI test variants displayed
 successfully on this panel. These were diagnostic builds; selectable 720p
-output is not a V1 feature.
+output is not available in V2.
 
 The production native-output paths now use corrected sync placement and
 640 total lines at a 57.6 MHz pixel clock. Horizontal totals and refresh
@@ -61,4 +61,4 @@ The original controlled comparisons and their limits are recorded in
 [panel-test findings](../experiments/paneltest/FINDINGS.md), particularly
 “Why the platform's own 720p path was black” and “What this panel needs at
 1024x600.” The exported findings are evidence; the diagnostic binaries are
-not part of the V1 feature set.
+not part of the release pack.

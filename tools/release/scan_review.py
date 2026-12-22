@@ -21,18 +21,25 @@ PATTERNS={
     'openai-token':rb'\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{40,255}\b',
     'slack-token':rb'\bxox[baprs]-[A-Za-z0-9-]{20,255}\b',
 }
+# Private data that must not appear in a public export (reported by location).
+PRIVATE={
+    'home-path':rb'/Users/[A-Za-z0-9_.-]+/|/home/(?:jay|ubuntu)/',
+    'lan-address':rb'\b192\.168\.50\.\d{1,3}\b',  # the home LAN; QEMU 10.0.2.x and doc examples are fine
+    'private-host':rb'tj' rb'm77|main' rb'server',  # split so this file does not match itself
+    'email':rb'[A-Za-z0-9._%+-]+@(?:gmail\.com|icloud\.com|privaterelay\.appleid\.com|me\.com)',
+}
 ASSETS={'.bin','.rom','.hex','.mif','.zip','.rar','.exe','.com','.pdf','.png','.jpg','.jpeg','.bdf','.ttf','.woff','.woff2'}
 LIMIT=32*1024*1024
 
 
-def matches(data,label):
+def matches(data,label,patterns=PATTERNS):
     return [{'path':label,'rule':rule,'line':data[:m.start()].count(b'\n')+1}
-            for rule,pattern in PATTERNS.items() for m in re.finditer(pattern,data)]
+            for rule,pattern in patterns.items() for m in re.finditer(pattern,data)]
 
 
 def scan(root):
     result={'status':'pattern scan only; NOT license/security clearance','files':0,
-            'secret_pattern_findings':[],'assets':[],'skipped':[],'zip_members':0}
+            'secret_pattern_findings':[],'private_findings':[],'assets':[],'skipped':[],'zip_members':0}
     for p in sorted(root.rglob('*')):
         if not p.is_file():continue
         name=p.relative_to(root).as_posix()
@@ -40,6 +47,7 @@ def scan(root):
         if p.stat().st_size>LIMIT:result['skipped'].append({'path':name,'reason':'file size limit'});continue
         data=p.read_bytes();result['files']+=1
         result['secret_pattern_findings']+=matches(data,name)
+        result['private_findings']+=matches(data,name,PRIVATE)
         if p.suffix.lower() in ASSETS:
             result['assets'].append({'path':name,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
         if p.suffix.lower()=='.rar':
@@ -67,4 +75,4 @@ if __name__=='__main__':
     if len(sys.argv)!=3:raise SystemExit(__doc__)
     report=scan(Path(sys.argv[1]))
     Path(sys.argv[2]).write_text(json.dumps(report,indent=2)+'\n')
-    print(f"{report['files']} files, {report['zip_members']} ZIP members, {len(report['secret_pattern_findings'])} pattern findings, {len(report['assets'])} asset entries, {len(report['skipped'])} skipped items")
+    print(f"{report['files']} files, {report['zip_members']} ZIP members, {len(report['secret_pattern_findings'])} pattern findings, {len(report['private_findings'])} private-data findings, {len(report['assets'])} asset entries, {len(report['skipped'])} skipped items")

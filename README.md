@@ -6,15 +6,28 @@ browser, and use the shared in-game menu, volume control and supported saves.
 
 The menu core stays in the Nano's FPGA flash as its boot default. Game cores
 load into SRAM when selected. Supported projects are tangLoaderNES,
-tangLoaderAtari2600, tangLoaderCoCo2, DOSPGA and tangCade (arcade).
+tangLoaderAtari2600, tangLoaderCoCo2, DOSPGA, tangCade (arcade) and tangLoaderLinux.
 Game ROMs, system ROMs and commercial artwork are not part of the release pack.
 
-**V1.0.0.** A complete fresh install from the release pack was rehearsed on
-the reference unit (December 8, 2026), along with USB recovery and card
-removal. Use only the release pack's files, not arbitrary build folders.
+## tangLoader V2.0.0
 
-**[Download the V1 release](https://github.com/Thejayman77/tangLoader/releases)**:
-firmware, cores, checksums, the complete corresponding source and license
+Use the [USB bridge](docs/BL616-USB-BRIDGE.txt) for a solder-free JTAG
+connection or keep the four existing JTAG wires and common ground.
+V2 adds HDMI audio on supported cores, DOS shortcuts, screenshots and
+controller recovery.
+
+[tangUX](docs/LINUX.txt) is an optional Linux-based environment. To share one card with games,
+read the card preparation steps before formatting. Use a 32 GB or larger
+card and a USB keyboard. F12 returns to the loader. Reinstalling Linux
+erases the Linux partition, including your home directory.
+
+tangLoader is an independent project. Neither Sipeed nor the Linux Foundation
+is affiliated with or endorses it. Linux® is the registered trademark of
+Linus Torvalds in the U.S. and other countries.
+
+**[Download tangLoader V2.0.0](https://github.com/Thejayman77/tangLoader/releases)**
+
+The download includes firmware, cores, checksums, source archives and license
 notices. **[Report a bug](https://github.com/Thejayman77/tangLoader/issues/new?template=bug_report.md)**.
 For attribution corrections or copyright questions, please
 [open an issue](https://github.com/Thejayman77/tangLoader/issues/new) and
@@ -66,7 +79,8 @@ no login ([WEB-ACCESS.txt](docs/WEB-ACCESS.txt)).
 
 ### Adding the cores from the release pack
 
-In **Add core**, upload each file from the pack's `cores/` folder into its
+For an upgrade, follow [UPDATE.txt](docs/UPDATE.txt) and keep slot 0 intact.
+For a fresh install, in **Add core**, upload each file from the pack's `cores/` folder into its
 slot with these settings (the menu goes in slot 0 first; then use **Set
 default** on it in **Cores**):
 
@@ -96,7 +110,7 @@ Games are yours to supply; none are included. Put them in folders under
 - **DOSPGA** boots DOS from the card itself: build the card image as in
   INSTALL.txt step 8, then copy your DOS games onto it.
 
-## V1 display target
+## Reference display
 
 The reference display is the UCTRONICS 7-inch U6104 (UC-595) panel with an
 RTD2660H controller, tested inside the enclosure. The menu and game cores
@@ -105,10 +119,8 @@ horizontal totals and refresh rates vary by core. Vertical sync edges align
 with horizontal sync. These are custom timings, not a standard CEA 1024×600
 mode. DOSPGA retains its separate 640×480 output.
 
-V1 display qualification targets the reference panel above. Other HDMI
-displays are not yet qualified; testing them is optional compatibility work,
-not a V1 release gate. Native pixel dimensions alone do not guarantee
-acceptance of these input timings. Selectable resolutions are planned for V2.
+Other HDMI displays may reject these custom timings even when their
+native pixel dimensions match. V2 uses fixed output timings.
 
 Earlier builds had incorrect vertical-sync placement and insufficient
 vertical blanking for the reference panel. Both were corrected. See
@@ -117,30 +129,15 @@ for the controlled findings and what to check on a similar black screen.
 
 ## Reliability notes
 
-Galaga can intermittently stop on its startup test/options screen. This
-recurred on the V1 build despite the shared startup-reset fix.
-An in-game reset has been reported to recover it; pause/resume did not.
-The cause is unresolved. Targeted diagnostics and root-cause work are
-scheduled between V1 and V2, not as a V1 release prerequisite.
+Galaga can stop on its startup test screen. Use Reset in the in-game
+menu to recover. For controller setup, USB recovery and other limitations,
+see [known issues](docs/KNOWN-ISSUES.md).
 
-Earlier builds also occasionally lost USB input after returning from a
-core. Subsequent fixes passed functional checks; normal-use observation
-continues without claiming every intermittent input issue eliminated.
+## Connecting the boards
 
-A gamepad's automatic layout may have only basic buttons. Set it up once in
-Settings > Controllers > Set up a pad; arcade Coin and Start need it.
-
-Filling in ROM info (box art and details) from the web page keeps the S3
-busy: the TV menu responds slowly until it finishes, and a large library
-takes a while per system. Faster filling is planned for V2. An image that
-cannot be decoded is skipped and logged; add that game's art by hand.
-
-For a report, record the firmware/core version, game, controller or hub,
-preceding actions, and screen contents. You can recover and continue using
-the unit; V1's Galaga diagnostics do not expose the CPU state needed for
-root-cause capture, so users are not asked to leave it frozen indefinitely.
-
-## Wiring
+Follow the [installation guide](docs/INSTALL.txt) for power and cabling.
+For USB, follow the [BL616 bridge guide](docs/BL616-USB-BRIDGE.txt).
+For direct JTAG, use the pinout below.
 
 | S3 GPIO | Nano 20K test point | FPGA pin |
 |---|---|---|
@@ -179,9 +176,9 @@ check the projects out side by side:
     some-folder/
       tangLoader/
       tangLoaderNES/  tangLoaderAtari2600/  tangLoaderCoCo2/
-      tangCade/  DOSPGA/   (JSJ-DOSPGA-1.0 in the source archive; any name works)
+      tangLoaderLinux/  tangCade/  DOSPGA/   (JSJ-DOSPGA-1.0 in the source archive; any name works)
 
-The release pack's `sources/project-source.tar.gz` holds all six in this
+The release pack's `sources/project-source.tar.gz` holds all seven in this
 layout, at the exact commits of the release. The ESP32-S3 firmware builds on
 its own (below; pinned dependencies in `docs/BUILD-SOURCES.txt`).
 
@@ -211,13 +208,14 @@ idf.py -p YOUR_S3_PORT flash monitor
 - `load <slot>`: erases FPGA SRAM and loads that core. Expects DONE + matching usercode.
 - `reload`: the FPGA reconfigures from its own SPI flash.
 
-Before anything drives JTAG it re-probes the lines. The BL616 releases them
-only in standalone (header-power) use, via `bl616/release_jtag`.
+The S3 checks the direct lines and identifies a USB bridge by its
+handshake. Only one controller may drive the shared JTAG lines at a time.
+See the bridge guide for switching back to direct wiring.
 
 ### Shell and SD card
 
 Cores that include `fabric/shell/tl_shell.v` let the MCU reach the FPGA's SD
-card and the running core over the same JTAG wires. Contract: `docs/SHELL.md`.
+card and the running core over JTAG. Contract: `docs/SHELL.md`.
 Test core: `fabric/shelltest/run.sh` (Gowin IDE).
 
 - `shell [clear]`: the running core's shell ID, status and menu-request flag.

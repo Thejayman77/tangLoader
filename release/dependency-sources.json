@@ -199,13 +199,19 @@
       "metadata": "dependencies:\n  idf:\n    version: '>=5.0'\ndescription: Multicast UDP service used to provide local network service and host\n  discovery.\ndocumentation: https://docs.espressif.com/projects/esp-protocols/mdns/docs/latest/en/index.html\nissues: https://github.com/espressif/esp-protocols/issues\nrepository: git://github.com/espressif/esp-protocols.git\nrepository_info:\n  commit_sha: 587888b46aa6a6fd31d69144a6d36079b7adcbb0\n  path: components/mdns\nurl: https://github.com/espressif/esp-protocols/tree/master/components/mdns\nversion: 1.15.1\n"
     },
     {
+      "name": "espressif__usb",
+      "component_hash": "5bcbf1bde509faef0750bbae5595b38e91cbbbd9aa0e3d308be64f9279b78aa0",
+      "checked_files": 28,
+      "metadata": "dependencies:\n  idf: '>=5.5.3'\ndescription: USB Host library\ndocumentation: https://docs.espressif.com/projects/esp-usb/en/latest/esp32p4/usb_host.html\nfiles:\n  exclude:\n  - test/**/*\nissues: https://github.com/espressif/esp-usb/issues\nrepository: git://github.com/espressif/esp-usb.git\nrepository_info:\n  commit_sha: 7d9431146f9078ebe4f0ac94e9a69e88cee64deb\n  path: host/usb\ntags:\n- usb\n- usb_host\ntargets:\n- esp32s2\n- esp32s3\n- esp32s31\n- esp32p4\n- esp32h4\n- linux\nurl: https://github.com/espressif/esp-usb/tree/master/host/usb\nversion: 1.6.1\n"
+    },
+    {
       "name": "joltwallet__littlefs",
       "component_hash": "e1a0f4a6adf821759cb34703a91107bbdce5d7ff6f4728f40ab012bb87842974",
       "checked_files": 121,
       "metadata": "dependencies:\n  idf: '>=5.0'\ndescription: LittleFS is a small fail-safe filesystem for micro-controllers.\nrepository: git://github.com/joltwallet/esp_littlefs.git\nrepository_info:\n  commit_sha: 4a4dedaf4c02a1a28c28c5cc1c38e1504f18c741\n  path: .\nurl: https://github.com/joltwallet/esp_littlefs\nversion: 1.23.1\n"
     }
   ],
-  "managed_archive_sha256": "d6694d2349fc7155ff45ec7f7dcee7002dd54c47d04d966c1b8263a8e0e59cc6",
+  "managed_archive_sha256": "c516b55ed3708a9db236636294f174440e8682dae73799e6c3e0247c95c7b582",
   "managed_files": {
     "managed_components/espressif__mdns/.component_hash": "1cf83314212d766a84158ded106786713eb78aaae73bfed6c42b218269c9436b",
     "managed_components/espressif__mdns/.cz.yaml": "79b320234fc267c09c84759d3be73040d33c108cee30228d2f490953e724bc64",
@@ -319,6 +325,36 @@
     "managed_components/espressif__mdns/tests/unit_test/pytest_app_mdns.py": "b15b764b8d0fcf025dbe7ae4d06f0077537749fba52bef09b46ac2ebc12c82a8",
     "managed_components/espressif__mdns/tests/unit_test/sdkconfig.ci": "8da7589f815a526c0e9bc8291cd1e58864041b80bec592a91840a5c8847cffa6",
     "managed_components/espressif__mdns/tests/unit_test/sdkconfig.defaults": "bf225acae456eb714b977921a0e9d29bdce06d7113f5544593758357810adc56",
+    "managed_components/espressif__usb/.component_hash": "1cfb3b5fb25281d50c5cd0a765d7abe9418ec9162ee14f06c009e7193ac6d9c2",
+    "managed_components/espressif__usb/CHANGELOG.md": "fdad853f74752504ac4ab395e3ef9e1bafac9512810e6c129669ad4ae70ea18e",
+    "managed_components/espressif__usb/CHECKSUMS.json": "7c48884278922d5b6211e50116f16dd233b07d52c88a411019b42e08022949b5",
+    "managed_components/espressif__usb/CMakeLists.txt": "0b970ef46c310dbe175d7d2fddbc5051a5a7a0cae1e90b93365a93e2d12548e5",
+    "managed_components/espressif__usb/Kconfig": "68eaa3ffe4ed6945f9331768f7d06588d3657977acb6b78b948d514840856070",
+    "managed_components/espressif__usb/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "managed_components/espressif__usb/README.md": "466578a32bd88f023704cd9ceb20200c988271b44ccaad8e35f0d55f32ac9b14",
+    "managed_components/espressif__usb/idf_component.yml": "b809e413b77048382fd5dfd48274a6365621e381a7845f4962199be66a724893",
+    "managed_components/espressif__usb/include/usb/usb_helpers.h": "116f32608a3597a29491de997aa442e1e44835a12e3d01b77628c3a900840b53",
+    "managed_components/espressif__usb/include/usb/usb_host.h": "4d286bef92252df9d67573fbc5c0c1d151f28ea00d05de8302069b0beeb46fe0",
+    "managed_components/espressif__usb/include/usb/usb_types_ch11.h": "ae164e42c3904898c57e65afea757559dcbe90ca2a91d70387f153d293cca861",
+    "managed_components/espressif__usb/include/usb/usb_types_ch9.h": "8bdd5e3f0bfb66dfbcdcffecf3a820d7c6b8f50c3f7824cfac7382fb192447b8",
+    "managed_components/espressif__usb/include/usb/usb_types_stack.h": "948508cf6eb2d593852b90b305baffbf0fe42ddc02766e246626a23811b87fa6",
+    "managed_components/espressif__usb/maintainers.md": "70dd4683d22b8eb5f9af567e6bd70803b3152ce091f17c8ca8da3d7681b34575",
+    "managed_components/espressif__usb/private_include/enum.h": "0b323baf0dfcce0caf6a613d675814a701f1b89cd076885a82d1718c909d3145",
+    "managed_components/espressif__usb/private_include/ext_hub.h": "cc589ea02b005ee7852d70a4e6cdb6f6d5b43b329314320d4af86d81803bd42f",
+    "managed_components/espressif__usb/private_include/ext_port.h": "44d4cd3df884def12c5041f12df6c80b9167b126c1515bf48506feec5ffee6b7",
+    "managed_components/espressif__usb/private_include/hcd.h": "35bf0fa3140a4e94620f54fa8d17873b6bbff23415605402152c88aecd7d859d",
+    "managed_components/espressif__usb/private_include/hub.h": "7c40a9160aef68db9dd5aad3668501b0482924530411ef86605d2a1830359814",
+    "managed_components/espressif__usb/private_include/usb_private.h": "cdc1354f59ef0444e3168d97815eb0bda56d1b362196d16924d800e9d391a9ae",
+    "managed_components/espressif__usb/private_include/usbh.h": "584ce0ce565d6f3b3851c3b57969151100b101b311c728e239ccd34ba72b0c40",
+    "managed_components/espressif__usb/src/enum.c": "20337b8cf82bd636c4d419e1e8a6b1cb43b3164f131d337f329d08a9dd7d7a5a",
+    "managed_components/espressif__usb/src/ext_hub.c": "14fa2e5e5e6d57d208875b9b2c5b99529537f0abeeec52a1f9ef28c20080d20f",
+    "managed_components/espressif__usb/src/ext_port.c": "bdfa8b8bebcc502dc2638f503c1b0ac71008c5e7124ceca875554d67ca35776f",
+    "managed_components/espressif__usb/src/hcd_dwc.c": "232b5be813a86cab1de68768727e51ef573187b23525d602b6469f024a5769cd",
+    "managed_components/espressif__usb/src/hub.c": "41c1bfd0a14d39283ba2000f30310b0d852920a982ea8389bc0000fd76d36722",
+    "managed_components/espressif__usb/src/usb_helpers.c": "9ef7569876aee345a0bd0c81726a6c1fd22ed4d372a4a3d0445479f51df9c0c4",
+    "managed_components/espressif__usb/src/usb_host.c": "700857e76253348726c37de5132c370f5913e12c99189bc47090b1632bd7f6cf",
+    "managed_components/espressif__usb/src/usb_private.c": "04c809f6574e94d32696ab13467750917fde1e15995139cd82b271ab2c572ca1",
+    "managed_components/espressif__usb/src/usbh.c": "e4caa9cfeb665c0a04756d1eec491493ededfe0d65c449f1b14d2406c6be32bb",
     "managed_components/joltwallet__littlefs/.bumpversion.toml": "4ded31da287a0543cacb4c56bd6ae82ff5ad7a51bea973615ec611a20919650b",
     "managed_components/joltwallet__littlefs/.component_hash": "f122cacc2199e8e3041c3c7b428e5ab013a2ca2e0517807bd849f4ca60cd0b66",
     "managed_components/joltwallet__littlefs/.gitignore": "fd9e708901a5684023f9e5041d85844bc9dd6cbf9ce68ff0567a7c362dbc7b2a",
@@ -448,5 +484,5 @@
     "url": "https://github.com/bouffalolab/toolchain_gcc_t-head_macos.git",
     "commit": "96613abb9f01fb36d7c4b6e1d7fe5d3b50bf2ff7"
   },
-  "s3_project_version": "4851157"
+  "s3_project_version": "tangloader-v2.0.0"
 }

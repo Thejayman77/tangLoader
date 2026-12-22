@@ -15,6 +15,8 @@ def function(name):
     return src[start:i]+'\n'
 pre=r'''
 #include <assert.h>
+#include "usbclass.h"
+static uint8_t usb_get_roles(uint16_t vid,uint16_t pid){return 7;}
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -131,5 +133,5 @@ int main(void) {
 code=pre+'\n'.join(function(n) for n in ['free_slot','new_addr','reseat','backoff_us','port_backoff_us','port_dev','hub_disable_port','hub_scan'])+post
 with tempfile.TemporaryDirectory(prefix='tl-usb-hub-') as td:
     p=Path(td); (p/'test.c').write_text(code)
-    subprocess.run(['cc','-std=c11','-g','-fsanitize=address,undefined','-Wall','-Wextra','-Wno-unused-parameter',str(p/'test.c'),'-o',str(p/'test')],check=True)
+    subprocess.run(['cc','-std=c11','-g','-fsanitize=address,undefined','-Wall','-Wextra','-Wno-unused-parameter','-Imain','main/usbclass.c',str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],check=True)

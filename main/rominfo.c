@@ -221,7 +221,7 @@ bool rominfo_file_read(const char *path, bool (*out)(void *ctx, const uint8_t *d
     return ok;
 }
 
-bool rominfo_file_write(const char *path, const uint8_t *data, size_t len, char *msg, size_t n)
+bool rominfo_file_write(const char *path, const uint8_t *data, size_t len, bool staged_art, char *msg, size_t n)
 {
     msg[0] = 0;
     /* only <...>/INFO/<name> or N:/THEMES/<theme>/<name>, no ".." */
@@ -235,7 +235,7 @@ bool rominfo_file_write(const char *path, const uint8_t *data, size_t len, char 
     char dir[260], tmp[300];
     snprintf(dir, sizeof dir, "%.*s", (int)(sl - path), path);
     snprintf(tmp, sizeof tmp, "%s/WRITE.TMP", dir);
-    if (!card_begin(msg, n)) return false;
+    if (!card_begin_for(OPS_WEB_WRITE, msg, n)) return false;
     if (shell_version() < 4) {
         snprintf(msg, n, "the running core's shell cannot write the card (v%d)", shell_version());
         card_end();
@@ -255,7 +255,7 @@ bool rominfo_file_write(const char *path, const uint8_t *data, size_t len, char 
         if (r == FR_EXIST) r = FR_OK;
     }
     const char *ext = strrchr(sl, '.');
-    if (theme && ext && !strcasecmp(ext, ".TLB")) {
+    if ((theme && ext && !strcasecmp(ext, ".TLB")) || !strcasecmp(path,"0:/ROMS/INFO/DOS.TSV") || !strcasecmp(path,"0:/ROMS/INFO/APPS.TSV")) {
         /* Keep the previous picture until the replacement is complete. */
         if (r == FR_OK) r = savefile_replace(path, data, (UINT)len);
     } else {
@@ -277,7 +277,11 @@ bool rominfo_file_write(const char *path, const uint8_t *data, size_t len, char 
     if (vol[0]) f_mount(NULL, vol, 0);
     card_end();
     if (r == FR_OK) {
-        s_gen++;
+        /* Bulk artwork is followed by an INDEX.TXT checkpoint. Avoid a
+         * full TV library rescan between its ART and THM uploads. */
+        bool staged = staged_art && info && !theme && ext &&
+                      (!strcasecmp(ext, ".ART") || !strcasecmp(ext, ".THM"));
+        if (!staged) s_gen++;
         if (theme) s_theme_gen++;
         snprintf(msg, n, "wrote %s (%u bytes)", path, (unsigned)len);
     } else
@@ -419,7 +423,7 @@ bool rominfo_crc(const char *path, uint32_t *size, uint32_t *crc, uint32_t *crc_
         return false;
     }
     int64_t t0 = esp_timer_get_time();
-    if (!card_begin(msg, n)) return false;
+    if (!card_begin_for(OPS_CRC, msg, n)) return false;
     char vol[3] = "";
     bool opened = mount(path, vol) && f_open(&s_f, path, FA_READ) == FR_OK;
     bool ok = opened, first = true, hdr = false;
@@ -435,7 +439,7 @@ bool rominfo_crc(const char *path, uint32_t *size, uint32_t *crc, uint32_t *crc_
             hdr = got >= 16 && !memcmp(chunk, "NES\x1A", 4);
             c2 = hdr ? esp_rom_crc32_le(0, chunk + 16, got - 16) : c;
             first = false;
-        } else
+        } else if (hdr)
             c2 = esp_rom_crc32_le(c2, chunk, got);
         total += got;
     }
@@ -681,3 +685,4 @@ int rominfo_library_build(library_t *l, char *msg, size_t n)
     printf("rominfo: library: %s\n", msg);
     return l->n;
 }
+#include "dos.inc"

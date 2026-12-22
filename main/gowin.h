@@ -28,5 +28,5 @@ bool gw_wait_done(int ms);     /* poll status until DONE (e.g. after a reload) *
 
 /* Check the stored core, erase SRAM, stream it in, finish.
  * Returns true when DONE_FINAL is set and the usercode matches. */
-bool gw_load_core(int id);
+bool gw_load_core(int id, bool usb);
 

@@ -18,6 +18,12 @@ typedef struct {
 } ops_state_t;
 
 void ops_init(void);
+bool linux_image_live(void);
+/* link.c only: hold the ops lock while it opens or closes a USB bridge session. */
+void ops_link_lock(void);
+void ops_link_unlock(void);
+/* Take the ops lock for a controller restart; false while JTAG work runs. */
+bool ops_try_hold(int ms);
 bool ops_busy(void);
 bool ops_probe(bool verbose);
 bool ops_idcode(bool force, uint32_t *id);
@@ -40,6 +46,18 @@ void ops_flash_record(int *core, uint32_t *crc); /* from NVS */
 bool ops_user_scan(uint8_t ir, const uint32_t *out, uint32_t *in, int n, int bits, char *msg, size_t len);
 /* Hold the ops lock and the JTAG lines across several shell operations
  * (probe once, attach, TAP in Run-Test/Idle). end resets the TAP and releases. */
+typedef enum {
+    OPS_OTHER, OPS_POLL, OPS_WEB_WRITE, OPS_CRC, OPS_ART, OPS_BG, OPS_INFO,
+    OPS_LIBRARY, OPS_SAVE, OPS_USERS
+} ops_user_t;
+typedef enum { OPS_OK, OPS_BUSY, OPS_BUS } ops_result_t;
+ops_result_t ops_session_try(ops_user_t user, unsigned timeout_ms, char *msg, size_t n);
+/* Menu service only. Take the mutex without driving JTAG. Each enclosed
+ * session still probes, attaches and releases the lines normally. */
+bool ops_menu_reserve(ops_user_t user);
+void ops_menu_release(void);
+void ops_lock_times(char *out, size_t n);
+void ops_lock_reset(void);
 bool ops_session_begin(char *msg, size_t n);
 void ops_session_end(void);
 /* Counter bumped by every operation that reloads or erases the FPGA (load, reload,
@@ -56,3 +74,8 @@ bool ops_bus_lost(void);
 /* cb runs whenever the running core is about to be replaced or erased (a
  * load, a flash write): what was kept for the game running there goes */
 void ops_on_replace(void (*cb)(void));
+
+bool ops_force_menu(int id,char *msg,size_t n);
+bool ops_blank_menu(char *msg,size_t n);
+
+bool ops_silent_menu(unsigned offer,char *msg,size_t n);

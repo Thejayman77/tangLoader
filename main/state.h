@@ -18,6 +18,11 @@ typedef struct {
 } state_slot_t;
 
 /* Inside an ops session, game paused. */
+int state_capabilities(bool *can_shoot);
+/* Inside the current shell session. Caller frees the returned BMP. */
+bool state_screenshot(bool paused, uint8_t **image, size_t *size, char *msg, size_t n);
+/* Outside a session, from the OSD with the game paused. */
+bool state_save_screenshot(const char *rom, char *msg, size_t n);
 int state_support(void);     /* -1 the core has none, 0 not for this game (mapper), 1 yes */
 bool state_grab_live(void);  /* keep the paused screen, to put back after previews */
 bool state_put_live(void);   /* put it back (no-op if none kept) */

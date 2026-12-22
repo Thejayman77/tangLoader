@@ -24,6 +24,7 @@
 #include "sysflow.h"
 #include "sysrom.h"
 #include "library.h"
+#include "ops.h"
 
 int rominfo_folders(const char **out, bool refresh, char *msg, size_t n);
 
@@ -98,6 +99,8 @@ uint32_t esp_rom_crc32_le(uint32_t c, const uint8_t *b, size_t n)
     return ~c;
 }
 bool card_begin(char *m, size_t n) { return true; }
+bool card_begin_for(ops_user_t user, char *m, size_t n) { return card_begin(m,n); }
+FRESULT savefile_replace(const char *file, const uint8_t *data, UINT len) { return FR_DENIED; }
 void card_end(void) {}
 void card_write_enable(bool on) {}
 const char *card_fr_str(int r) { return "?"; }

@@ -35,8 +35,8 @@
 
 #define OUT_EP 0x01
 #define IN_EP  0x82
-#define USBD_VID 0x1209 /* pid.codes test range; bench only */
-#define USBD_PID 0x0001
+#define USBD_VID 0x4A53 /* "JS"; the S3 matches the bridge by its handshake, not this ID */
+#define USBD_PID 0x544C /* "TL" */
 #define MPS 512
 #define BUF 4096
 #define USB_CONFIG_SIZE (9 + 9 + 7 + 7)

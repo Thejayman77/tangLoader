@@ -131,7 +131,7 @@ static int running_core(void);
 static bool probe(eng_t *e, char *why, size_t n);
 static bool save3(const char *rom, int slot, char *msg, size_t n);
 static bool load3(const char *rom, int slot, char *msg, size_t n);
-static int support3(void);
+static int support3(bool *can_shoot);
 static bool s_pv;               /* Load state browsing holds the core's previews (format 3) */
 static bool s_pv_nomem;         /* ... wanted them, but the buffers could not be had */
 static eng_t s_pv_eng;          /* the core's description, read when they were held */
@@ -202,16 +202,34 @@ static int chain_bits(void)
     return lo < 0 || hi < 0 ? -1 : lo | hi << 8;
 }
 
-int state_support(void)
+enum { ARC_PACMAN = 6, ARC_GALAGA, ARC_DIGDUG, ARC_ARKANOID };
+enum { ARC_VERSION = 0x6000, ARC_CONTROL, ARC_ROW_LO, ARC_ROW_HI,
+       ARC_LINE = 0x6400, ARC_PALETTE = 0x6800 };
+
+static bool arcade_frame(int core)
 {
+    return core >= ARC_PACMAN && core <= ARC_ARKANOID && shell_creg_r8(ARC_VERSION) == 0xa1;
+}
+
+int state_capabilities(bool *can_shoot)
+{
+    if (can_shoot) *can_shoot = false;
     if (shell_version() < 4) return -1;
-    int path = st3_path(running_core());
+    int core = running_core();
+    if (can_shoot && arcade_frame(core)) {
+        *can_shoot = true;
+        return support3(NULL);
+    }
+    int path = st3_path(core);
     if (path == ST3_PATH_NONE) return -1;
-    if (path == ST3_PATH_GENERIC) return support3(); /* format 3: the core's own description, or nothing */
+    if (path == ST3_PATH_GENERIC) return support3(can_shoot); /* format 3: the core's own description, or nothing */
     if (shell_creg_r8(R_VER) != CORE_VER) return -1;
+    if (can_shoot) *can_shoot = true;
     int st = status();
     return st < 0 ? -1 : (st & ST_OK) ? 1 : 0;
 }
+
+int state_support(void) { return state_capabilities(NULL); }
 
 static bool read_fb(uint8_t *dst)
 {
@@ -480,7 +498,7 @@ static bool probe(eng_t *e, char *why, size_t n)
     return true;
 }
 
-static int support3(void)
+static int support3(bool *can_shoot)
 {
     eng_t e;
     char why[100];
@@ -488,6 +506,7 @@ static int support3(void)
         printf("state: %s\n", why);
         return -1;
     }
+    if (can_shoot) *can_shoot = e.has_pv;
     int st = status();
     return st < 0 ? -1 : (st & ST_OK) ? 1 : 0;
 }
@@ -714,28 +733,31 @@ static bool load3(const char *rom, int slot, char *msg, size_t n)
     return ok;
 }
 
+/* Caller owns the mounted card. A full scan and the launch-time Continue
+ * check accept exactly the same state headers. */
+static bool slot_info_mounted(const char *rom, int slot, state_slot_t *info)
+{
+    char dir[260], file[300];
+    paths(rom, slot, dir, sizeof dir, file, sizeof file, NULL, 0);
+    if (f_open(&s_f, file, FA_READ) != FR_OK) return false;
+    hdr3_t h;
+    UINT got = 0;
+    bool valid = f_read(&s_f, &h, sizeof h, &got) == FR_OK && got == sizeof h &&
+                 !memcmp(h.h.magic, "TLST", 4) &&
+                 ((h.h.format == FORMAT && f_size(&s_f) >= F_SIZE) || st3_plausible(&h, (uint32_t)f_size(&s_f)));
+    if (valid && info) *info = (state_slot_t){.used = true, .time = h.h.time};
+    f_close(&s_f);
+    return valid;
+}
+
 bool state_scan(const char *rom, state_slot_t *slots, char *msg, size_t n)
 {
     memset(slots, 0, sizeof(state_slot_t) * STATE_SLOTS);
     msg[0] = 0;
     if (!card_begin(msg, n)) return false;
-    char vol[3], dir[260], file[300];
+    char vol[3];
     bool ok = mount(rom, vol);
-    for (int s = 0; ok && s < STATE_SLOTS; s++) {
-        paths(rom, s, dir, sizeof dir, file, sizeof file, NULL, 0);
-        hdr3_t h;
-        UINT got = 0;
-        if (f_open(&s_f, file, FA_READ) != FR_OK) continue;
-        /* a slot is used if its file is a state (format 2 at full size, or a
-         * plausible format 3); whether it fits the running core is the
-         * load's check */
-        if (f_read(&s_f, &h, sizeof h, &got) == FR_OK && got == sizeof h && !memcmp(h.h.magic, "TLST", 4) &&
-            ((h.h.format == FORMAT && f_size(&s_f) >= F_SIZE) || st3_plausible(&h, (uint32_t)f_size(&s_f)))) {
-            slots[s].used = true;
-            slots[s].time = h.h.time;
-        }
-        f_close(&s_f);
-    }
+    for (int s = 0; ok && s < STATE_SLOTS; s++) slot_info_mounted(rom, s, &slots[s]);
     if (ok) f_mount(NULL, vol, 0);
     else snprintf(msg, n, "card not readable");
     card_end();
@@ -1364,6 +1386,173 @@ int state_index_copy(state_game_t **buf, int *cap, bool refresh, char *msg, size
 static const uint8_t s_nes_pal[64 * 4] = {
 #include "nes_preview_palette.inc"
 };
+
+// A top-down, indexed Windows BMP. Keep the palette and native pixels so
+// capturing a frame requires neither an FPGA overlay nor a color encoder.
+typedef struct __attribute__((packed)) {
+    uint16_t magic;
+    uint32_t size, reserved, offset, dib_size;
+    int32_t width, height;
+    uint16_t planes, bits;
+    uint32_t compression, pixels, xppm, yppm, colors, important;
+} bmp_header_t;
+_Static_assert(sizeof(bmp_header_t) == 54, "BMP header size");
+
+// The core pins the displayed SDRAM buffer and exposes native packed rows
+// plus the board palette. Arkanoid has 512 colors, so export it as RGB24.
+static bool arcade_screenshot(int core, bool paused, uint8_t **image, size_t *size, char *msg, size_t n)
+{
+    bool ark = core == ARC_ARKANOID;
+    int bits = ark ? 16 : core == ARC_PACMAN ? 4 : 8;
+    int colors = ark ? 512 : 1 << bits;
+    int flags = shell_creg_r8(ARC_CONTROL);
+    int native = ark ? 256 : 288;
+    int width = flags & 2 ? 224 : native, height = flags & 2 ? native : 224;
+    int stride = width * (ark ? 3 : 1);
+    size_t offset = sizeof(bmp_header_t) + (ark ? 0 : colors * 4);
+    uint8_t *bmp = heap_caps_malloc(offset + height * stride, MALLOC_CAP_SPIRAM);
+    uint8_t *palette = malloc(colors * 4);
+    uint8_t row[512];
+    bool ok = bmp && palette && flags >= 0;
+    bool attempted = ok;
+    if (ok && !paused) ok = shell_cmd(SH_CORE_CTRL, 2, NULL);
+    if (ok) ok = shell_creg_w8(ARC_CONTROL, 1) && shell_creg_block_read(ARC_PALETTE, palette, colors * 4);
+    for (int y = 0; ok && y < height; y++) {
+        if ((y & 255) == 0) ok = shell_creg_w8(ARC_ROW_HI, y >> 8);
+        ok = ok && shell_creg_w8(ARC_ROW_LO, y & 255);
+        int64_t deadline = esp_timer_get_time() + 150000;
+        while (ok) {
+            int status = shell_creg_r8(ARC_CONTROL);
+            if (status < 0 || !(status & 4) || esp_timer_get_time() >= deadline) { ok = false; break; }
+            if (status & 1) break;
+            vTaskDelay(1);
+        }
+        if (!ok || !(ok = shell_creg_block_read(ARC_LINE, row, width * bits / 8))) break;
+        uint8_t *dest = bmp + offset + y * stride;
+        if (bits == 8) memcpy(dest, row, width);
+        else for (int x = 0; x < width; x++) {
+            if (ark) {
+                int index = row[x*2] | ((row[x*2+1] & 1) << 8);
+                memcpy(dest + 3*x, palette + 4*index, 3);
+            } else dest[x] = (row[x/2] >> (4*(x&1))) & 15;
+        }
+    }
+    if (attempted && !shell_creg_w8(ARC_CONTROL, 0)) ok = false;
+    if (attempted && !paused && !shell_cmd(SH_CORE_CTRL, 0, NULL)) ok = false;
+    if (ok) {
+        if (!ark) memcpy(bmp + sizeof(bmp_header_t), palette, colors * 4);
+        *size = offset + stride * height;
+        bmp_header_t header = {.magic=0x4d42, .size=*size, .offset=offset, .dib_size=40,
+                               .width=width, .height=-height, .planes=1, .bits=ark ? 24 : 8,
+                               .pixels=stride*height, .colors=ark ? 0 : colors};
+        memcpy(bmp, &header, sizeof header);
+        *image = bmp;
+    } else { free(bmp); snprintf(msg, n, "Could not read the arcade frame"); }
+    free(palette);
+    return ok;
+}
+
+bool state_screenshot(bool paused, uint8_t **image, size_t *size, char *msg, size_t n)
+{
+    *image = NULL;
+    *size = 0;
+    int core = running_core();
+    if (shell_version() >= 4 && arcade_frame(core)) return arcade_screenshot(core, paused, image, size, msg, n);
+    bool nes = core == CORE_ID_NES;
+    eng_t engine = {0};
+    char why[96];
+    if (shell_version() < 4 || core < 0 || core == CORE_ID_MENU ||
+        !(nes ? shell_creg_r8(R_VER) == CORE_VER : probe(&engine, why, sizeof why) && engine.has_pv)) {
+        snprintf(msg, n, "This core does not provide a game frame for screenshots");
+        return false;
+    }
+    int width = nes ? 256 : engine.pv_width, rows = nes ? 240 : engine.pv_rows;
+    int stride = (width + 3) & ~3, colors = nes ? 64 : 1 << engine.pv_bits;
+    size_t offset = sizeof(bmp_header_t) + colors * 4;
+    uint8_t *bmp = heap_caps_calloc(1, offset + stride * rows, MALLOC_CAP_SPIRAM);
+    if (!bmp) { snprintf(msg, n, "Not enough memory for screenshot"); return false; }
+    bool ok = paused || shell_cmd(SH_CORE_CTRL, 2, NULL);
+    if (ok && !paused) vTaskDelay(pdMS_TO_TICKS(50)); /* reach the pause boundary */
+    bool opened = ok && ss_open();
+    ok = opened;
+    uint8_t *palette = bmp + sizeof(bmp_header_t), *pixels = bmp + offset;
+    if (nes && ok) {
+        memcpy(palette, s_nes_pal, sizeof s_nes_pal);
+        ok = read_fb(pixels);
+    } else if (ok) {
+        stpv_io = (stpv_io_t){pv_rd8, pv_wr8, pv_pause};
+        if ((ok = pv_acquire())) {
+            rows = shell_creg_r8(R_PV_ROWS);
+            ok = rows > 0 && rows <= engine.pv_rows &&
+                 shell_creg_block_read(engine.pal_addr, palette, colors * 4) &&
+                 shell_creg_block_read(engine.pv_addr, pixels, rows * width);
+            if (!pv_release()) ok = false;
+        }
+    }
+    if (opened && !shell_creg_w8(R_CTL, 0)) ok = false;
+    if (!paused && !shell_cmd(SH_CORE_CTRL, 0, NULL)) ok = false;
+    if (!ok) { free(bmp); snprintf(msg, n, "Could not capture the game frame"); return false; }
+    for (int i = 0; i < colors; i++) {
+        uint8_t *c = palette + i * 4, red = c[0];
+        c[0] = c[2]; c[2] = red; c[3] = 0;
+    }
+    if (stride != width) {
+        for (int y = rows - 1; y >= 0; y--) {
+            memmove(pixels + y * stride, pixels + y * width, width);
+            memset(pixels + y * stride + width, 0, stride - width);
+        }
+    }
+    *size = offset + stride * rows;
+    bmp_header_t header = {.magic=0x4d42, .size=*size, .offset=offset, .dib_size=40,
+                           .width=width, .height=-rows, .planes=1, .bits=8,
+                           .pixels=stride*rows, .colors=colors};
+    memcpy(bmp, &header, sizeof header);
+    *image = bmp;
+    return true;
+}
+
+bool state_save_screenshot(const char *rom, char *msg, size_t n)
+{
+    if (!card_begin(msg, n)) return false;
+    uint8_t *bmp;
+    size_t bytes;
+    bool ok = state_screenshot(true, &bmp, &bytes, msg, n);
+    if (ok) {
+        char vol[3] = {rom && rom[0]=='1' ? '1' : '0', ':', 0};
+        char dir[16], path[32];
+        snprintf(dir, sizeof dir, "%s/SHOTS", vol);
+        FRESULT r = f_mount(&s_fs, vol, 1);
+        card_write_enable(true);
+        if (r == FR_OK) {
+            r = f_mkdir(dir);
+            if (r == FR_EXIST) r = FR_OK;
+        }
+        if (r == FR_OK) {
+            uint32_t serial = (uint32_t)time(NULL);
+            for (int i = 0; i < 256; i++) {
+                snprintf(path, sizeof path, "%s/%08lX.BMP", dir, (unsigned long)(serial+i));
+                r = f_open(&s_f, path, FA_CREATE_NEW | FA_WRITE);
+                if (r != FR_EXIST) break;
+            }
+            if (r == FR_OK) {
+                UINT written = 0;
+                r = f_write(&s_f, bmp, bytes, &written);
+                FRESULT close_result = f_close(&s_f);
+                if (r == FR_OK) r = close_result;
+                if (r == FR_OK && written != bytes) r = FR_DISK_ERR;
+                if (r != FR_OK) f_unlink(path);
+            }
+        }
+        card_write_enable(false);
+        f_mount(NULL, vol, 0);
+        ok = r == FR_OK;
+        if (ok) snprintf(msg, n, "Saved %s", path);
+        else snprintf(msg, n, "Screenshot: %s", card_fr_str(r));
+        free(bmp);
+    }
+    card_end();
+    return ok;
+}
 
 bool state_preview_to_core(state_entry_t *e, int x, int y, bool *ok, char *msg, size_t n)
 {

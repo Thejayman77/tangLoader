@@ -4,6 +4,7 @@ Panel: UCTRONICS 7" U6104 (UC-595), native 1024x600 glass behind a Realtek
 RTD2660H scaler board. Evidence only, unless marked as interpretation.
 
 ## EDID (read through the Nano's DDC pins 52/53, edid_read.v)
+- Archived [256-byte EDID](u6104-edid.hex). Both 128-byte blocks checksum to zero. The CTA extension includes HDMI vendor block `65 03 0C 00 10 00` and audio descriptor `09 07 07` (two-channel LPCM). The panel advertises HDMI.
 - Established: 640x480@60/75, 720x400@70, 800x600@60/75, 1024x768@60/75, 1280x1024@75.
 - Standard: 1280x1024@60, 1600x1200@60, 1920x1200@60, 1152x864@75.
 - Preferred: 1920x1080@60. CEA VICs include 720p60 (4) and 720p50 (19).

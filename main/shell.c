@@ -35,41 +35,120 @@ static void select_ir(int ir)
     s_ir = ir;
 }
 
+unsigned usb53_scans;
 uint32_t shell_scan(uint32_t word)
 {
+    usb53_scans++;
     uint8_t tx[4] = {word, word >> 8, word >> 16, word >> 24}, rx[4];
     select_ir(0x42);
     jtag_dr_scan_fast(tx, rx, 32);
     return rx[0] | rx[1] << 8 | rx[2] << 16 | (uint32_t)rx[3] << 24;
 }
 
+static void fault(void)
+{
+    s_fault = true;
+    ops_session_fault();
+}
+
 bool shell_cmd(uint8_t op, uint32_t arg, uint32_t *resp)
 {
     if (resp) *resp = 0;
     if (s_fault) return false; /* do not continue a broken transfer/session */
+    uint32_t r;
+    const jtag_accel_t *a = jtag_accel();
+    if (a) { /* the transport runs the command and its busy polling */
+        if (!a->shell_cmd((uint32_t)op << 24 | (arg & 0xFFFFFF), 2000, &r)) {
+            printf("shell: op 0x%02X: transport failed\n", op);
+            fault();
+            return false;
+        }
+        s_ir = 0x42;
+        if (r & SH_RESP_BUSY) {
+            printf("shell: op 0x%02X still busy after 2 s (resp 0x%08lX)\n", op, (unsigned long)r);
+            if (resp) *resp = r;
+            fault();
+            return false;
+        }
+        goto check;
+    }
     shell_scan((uint32_t)op << 24 | (arg & 0xFFFFFF));
     int64_t t0 = esp_timer_get_time();
-    uint32_t r;
     for (;;) {
         r = shell_scan(0);
         if (!(r & SH_RESP_BUSY)) break;
         if (esp_timer_get_time() - t0 > 2000000) {
             printf("shell: op 0x%02X still busy after 2 s (resp 0x%08lX)\n", op, (unsigned long)r);
             if (resp) *resp = r;
-            s_fault = true;
-            ops_session_fault();
+            fault();
             return false;
         }
     }
+check:
     if (resp) *resp = r;
     if (op != SH_NOP && ((r >> 4) & 0xF) != (op & 0xF)) {
         printf("shell: op 0x%02X answered for op nibble %lu (resp 0x%08lX)\n", op,
                (unsigned long)((r >> 4) & 0xF), (unsigned long)r);
-        s_fault = true;
-        ops_session_fault();
+        fault();
         return false;
     }
     return !(r & SH_RESP_ERR);
+}
+
+/* ---- accelerated SD paths (transport offers them; sd.c asks first) ---- */
+
+bool shell_sd_accel(void) { return jtag_accel() != NULL; }
+
+int shell_sd_cmd(uint8_t cmd, uint32_t arg, uint8_t crc)
+{
+    if (s_fault) return -1;
+    int r1 = -1;
+    bool f = false;
+    if (!jtag_accel()->sd_cmd(cmd, arg, crc, &r1, &f)) f = true;
+    s_ir = -1;
+    if (f) {
+        printf("shell: SD command %u: shell session failed\n", cmd);
+        fault();
+        return -1;
+    }
+    return r1;
+}
+
+bool shell_sd_read_block(uint32_t card_addr, uint8_t *buf, int *r1, uint32_t *rdblk_resp)
+{
+    if (s_fault) return false;
+    bool f = false, ok = false;
+    if (!jtag_accel()->sd_read(card_addr, buf, r1, rdblk_resp, &f, &ok)) f = true;
+    s_ir = -1;
+    if (f) {
+        printf("shell: SD block read: shell session failed\n");
+        fault();
+        return false;
+    }
+    return ok;
+}
+
+int shell_cmd_repeat(uint8_t op, uint32_t arg, int count, uint32_t *resp)
+{
+    if (s_fault) return 0;
+    int total = 0;
+    while (total < count) {
+        uint16_t chunk = count - total > 256 ? 256 : (uint16_t)(count - total), done = 0;
+        uint32_t r = 0;
+        bool f = false;
+        if (!jtag_accel()->shell_repeat((uint32_t)op << 24 | (arg & 0xFFFFFF), chunk, 2000, &done, &r, &f)) f = true;
+        s_ir = 0x42;
+        total += done;
+        if (resp) *resp = r;
+        if (f) {
+            printf("shell: op 0x%02X repeat: shell session failed after %d (resp 0x%08lX)\n", op, total,
+                   (unsigned long)r);
+            fault();
+            return total;
+        }
+        if (done < chunk) return total; /* the op reported an error */
+    }
+    return total;
 }
 
 static int s_ver;
@@ -171,4 +250,17 @@ int shell_creg_r8(uint16_t addr)
 {
     uint8_t v;
     return shell_creg_read(addr, &v, 1) ? v : -1;
+}
+
+unsigned skips55;
+bool shell_stream_usb55(uint32_t addr,const uint8_t *src,int n)
+{
+    if(n<1 || n>512 || addr<0x700000 || addr>0x700000+1048-n)return false;
+    if(s_ver<4 || s_err_writes)return shell_stream_to_core(addr,src,n);
+    if(!shell_cmd(SH_BUF_PTR,0x10000,NULL))return false;
+    select_ir(0x43);
+    jtag_dr_scan_fast(src,NULL,n*8);
+    if(!shell_cmd(SH_BUF_PTR,0,NULL))return false;
+    skips55++;
+    return shell_cmd(SH_ROM_ADDR,addr,NULL) && shell_cmd(SH_BUF_STREAM,n,NULL);
 }

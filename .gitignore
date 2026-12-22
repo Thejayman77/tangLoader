@@ -12,3 +12,7 @@ fabric/*/build/
 __pycache__/
 *.pyc
 experiments/*/build_*/
+sdkconfig.p4
+sdkconfig.p4.old
+build-p4/
+experiments/c6_update/host/components/ota_partition/slave_fw_bin/*.bin

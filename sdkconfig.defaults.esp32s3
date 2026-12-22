@@ -1,0 +1,9 @@
+# ESP32-S3-DevKitC-1 (N16R8-class): 16 MB quad flash, 8 MB embedded octal PSRAM.
+# Console over the S3's built-in USB Serial/JTAG (the "USB" port). In USB-JTAG
+# mode that port becomes the USB host for the Nano; use the UART port then.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
